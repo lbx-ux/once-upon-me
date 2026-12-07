@@ -600,6 +600,60 @@ button.cl__pill:hover {
   word-break: break-all;
 }
 
+/* 「接着《…》写」（2026-12-07，系列圣经）
+ * 书架「接着写这本」→ `/home?series=<书号>` → 标题下面这一条。
+ * 它是一条**可退出的**提示，不是一个模式：右边那颗「这一本单独写」把这一轮
+ *   变回独立一本（与"从来没点过那个入口"走完全一样的路，见组件里那段）。
+ * 配色只用现成令牌：`--surface-soft` 底 + `--hairline` 边 + `--accent` 字——
+ *   这一枚在浅底上的对比度 `check-scrim.mts` 已经量过，不新调一个"系列色"，
+ *   那枚会去和 `--accent` 抢"要你看见"这件事。
+ * 圆角 999 与这一屏那几颗药丸同档：它和下面那排选择器是同一层的东西
+ *   （"这一轮怎么做"），不是一张告示。
+ */
+.cl__series {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 12px;
+  margin: 14px auto 0;
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--accent);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.cl__series-text {
+  min-width: 0;
+}
+
+.cl__series-off {
+  padding: 4px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.cl__series-off:hover,
+.cl__series-off:focus-visible {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.cl__series-off:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* 左半边那三颗工具。★ `min-width: 0` 让窄屏时它们先收缩，而不是先把主按钮挤下去 */
 .cl__tools {
   display: flex;

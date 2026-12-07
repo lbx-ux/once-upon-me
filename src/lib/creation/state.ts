@@ -177,6 +177,8 @@ type BookBody = {
   pages?: number
   voiceId?: string
   status?: 'draft' | 'published'
+  /** 接着某一本写：值是锚点那本书的书号（`book-api.ts` 的 `CreateBookBody.seriesId`） */
+  seriesId?: string
   mode: 'live'
 }
 
@@ -205,6 +207,14 @@ export type RunOptions = {
    *   "共读版的每一页都被报成'独读版不许有选择点'"。
    */
   form?: BookForm
+  /**
+   * 接着某一本写（2026-12-07）。值是**锚点那本书的书号**，不传 = 独立一本。
+   *
+   * 客户端只负责把"点了哪本书"带上来；"这是第几本"由服务端数盘上的书
+   *   （`series-store.ts` 的 `seriesOrderOf`）。那两个数不是一回事——
+   *   客户端那一份书架可能比盘上旧。
+   */
+  seriesId?: string
 }
 
 /**
@@ -261,6 +271,7 @@ export function toBookBody(form: RunForm, options: RunOptions = {}): BookBody {
     ...(options.pages !== undefined ? { pages: options.pages } : {}),
     ...(options.voiceId ? { voiceId: options.voiceId } : {}),
     ...(options.status ? { status: options.status } : {}),
+    ...(options.seriesId ? { seriesId: options.seriesId } : {}),
     mode: 'live',
   }
 }

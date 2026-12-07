@@ -48,6 +48,7 @@ import { linearOrder } from './tree.ts'
 import { createEventFactory, type EngineEvent, type EngineEventPayload } from './events.ts'
 import { EngineError } from './errors.ts'
 import { planStory, type PlanRetriever } from './plan.ts'
+import type { SeriesOutcome, SeriesRequest } from './series.ts'
 import type { ToolDef } from './tool-loop.ts'
 import { reviewProblemText, reviewStory } from './review.ts'
 import { judgeIfSuspect } from './review-judge.ts'
@@ -100,6 +101,21 @@ export { EngineError, asEngineError } from './errors.ts'
  * 这个 index"这条规矩对 `lib/rag` 一样成立。
  */
 export type { PlanRetriever, PlanRetrieval } from './plan.ts'
+/**
+ * 系列圣经（2026-12-07）。`lib/series-store.ts` 与 `POST /api/books` 要用它：
+ * 读盘、写盘、提取都经过引擎这一个入口，与检索那条缝同一条纪律
+ * （"引擎以外只 import index"）。
+ */
+export type { SeriesBible, SeriesCharacter, SeriesMiss } from './series.ts'
+export type { SeriesOutcome, SeriesRequest }
+export {
+  SERIES_ATTEMPTS,
+  bibleFromExtraction,
+  parseSeriesBible,
+  seriesViolations,
+} from './series.ts'
+export { extractSeriesBible } from './series-extract.ts'
+export type { SeriesExtractOutcome } from './series-extract.ts'
 /**
  * 2026-10-19 加（`.scratch/rag`）：检索的出处。`story-draft.ts` 要把它写进 `story.json`
  * 的 provenance，而那一层只从 `engine/index.ts` 取东西。
@@ -210,6 +226,16 @@ export type BookRequest = {
    * 不是引擎概念。不传就是缺省（= 成品，见 `domain.ts`）。
    */
   status?: 'draft' | 'published'
+  /**
+   * 这一本属于哪个系列（2026-12-07）。不传 = 独立一本。
+   *
+   * `order` 由调用方数（第几本），引擎不猜：盘上有几本、删过哪一本，只有调用方知道。
+   * `bible` 是上一本提取出来的设定（`engine/series.ts`）；第 1 本没有它。
+   *
+   * ★ 它与 `status` / `voiceId` 同一条分工：引擎原样接受"这是系列里的第几本"这个事实，
+   *   不决定系列怎么存、怎么找回来。那些在 `lib/series-store.ts` 与路由那一边。
+   */
+  series?: SeriesRequest
 }
 
 export type RunDeps = {
@@ -300,6 +326,11 @@ export type StoryPlan = {
    * ★ 三种状态各不相同，`story-draft.ts` 原样写进 `story.json` 的 provenance。
    */
   retrieval?: RetrievalProvenance
+  /**
+   * 系列圣经的对照结果（2026-12-07）。没做系列的书没有这个字段。
+   * 它要进 `story.json` 的 provenance——那是"这一本为什么不像上一本"的答案。
+   */
+  series?: SeriesOutcome
 }
 
 export type PlanDeps = RunDeps & {
@@ -337,6 +368,10 @@ export async function planBook(request: BookRequest, deps: PlanDeps): Promise<St
   const planInput: StoryPlanInput = {
     childName: request.child.name,
     nameReading: request.child.nameReading,
+    // 检索按孩子分池（2026-12-07，`rag/retrieve.ts` 第三节-b）：它不进提示词，
+    //   只决定"自己写过的那些书里，哪一半算这个孩子的"。`ChildProfile` 是复数，
+    //   一个账号下有两个孩子是常态——老大的句子不是老二的范例。
+    childId: request.child.childId,
     ageBand: request.child.ageBand,
     interestTags: request.child.interestTags,
     lookTags: request.child.lookTags,
@@ -349,6 +384,9 @@ export async function planBook(request: BookRequest, deps: PlanDeps): Promise<St
     //   ★ 它是提示词那一段的输入，所以走 `StoryPlanInput` 而不是 `PlanOptions`——
     //     措辞归 `prompts/` 管（README §二：提示词不散落），引擎这一层只负责把它递过去
     ...(reviseNote !== '' ? { reviseNote } : {}),
+    // 系列（2026-12-07）：连 id / order / bible 一起递过去。提示词只读 `bible`，
+    //   而 `PlanOutcome` 要用 `id` / `order` 记 provenance——一个字段、一个来源。
+    ...(request.series ? { series: request.series } : {}),
   }
 
   const plan = await planStory(planInput, {
@@ -378,6 +416,7 @@ export async function planBook(request: BookRequest, deps: PlanDeps): Promise<St
     elapsedMs: now() - startedAt,
     lastSeq,
     ...(plan.retrieval ? { retrieval: plan.retrieval } : {}),
+    ...(plan.series ? { series: plan.series } : {}),
   }
 }
 
@@ -714,6 +753,10 @@ export async function illustrateBook(
     // 原样抄，不定策略（见 `BookRequest.status`）。不传就是不写这个字段，
     // 而不是写一个 `undefined`——盘上的清单要能一眼看出"这是那本没标过的旧书"
     ...(request.status ? { status: request.status } : {}),
+    // 系列（2026-12-07）：与 `voiceId` 同一条——引擎只记下调用方说了这是第几本，
+    // 系列怎么命名、怎么在书架上串起来，是产品概念。不传就不写这个字段，
+    // 于是独立一本的清单与加这个字段之前逐字节相同。
+    ...(request.series ? { seriesId: request.series.id, seriesOrder: request.series.order } : {}),
     stats,
   }
 

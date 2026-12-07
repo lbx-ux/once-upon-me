@@ -9,6 +9,8 @@
 
 import { retrievalBlock } from '../rag/prompt.ts'
 import type { RetrievePair } from '../rag/retrieve.ts'
+import { seriesBlock } from './series-bible.ts'
+import type { SeriesRequest } from '../engine/series.ts'
 /**
  * 红线段要从词表现取那几个单字（见 `SINGLE_CHAR_WORDS`）。
  *
@@ -69,8 +71,14 @@ import { planJsonSchema } from '../schemas/story.ts'
  * 前一页后面"是错的读法——一支的第二页会接到另一支上，而那正是一条支短一页的来源。
  *
  * ★ 这一版没有动形状（"恰好一个选择点、两支即结尾"一个字没改），只动了**页数怎么说**。
+ *
+ * 2026-12-07 `@v6` → `@v7`：加了系列圣经那一段（`prompts/series-bible.ts` 的 `seriesBlock`，
+ * `StoryPlanInput.series`）。它只在"这一本是系列里第 2 本起、且手上有圣经"时出现，
+ * 所以独读一本书的提示词逐字节等于 v6——与 v4 加检索那一段是同一种"条件段落"，
+ * 但那一次已经证明：**条件段落不等于版本号可以不动**。有系列的书与没系列的书
+ * 是两批不同的输入，横评与线上产物要靠这个号分得开。
  */
-export const STORY_PLAN_VERSION = 'story-plan@v6'
+export const STORY_PLAN_VERSION = 'story-plan@v7'
 
 /**
  * 适龄档 → 语言约束。它是"分档"，不是检索（2026-10-19 改口径）。
@@ -178,6 +186,12 @@ export const RED_LINES = [
 export type StoryPlanInput = {
   childName: string
   nameReading: string
+  /**
+   * 孩子的 id（2026-12-07）。它**不进提示词**，只给检索用：一个账号下可以有好几个孩子，
+   * 而"他自己写过的书"是按孩子分池的（见 `rag/retrieve.ts` 文件头第三节-b）。
+   * 可选：脚本与测试没有这一格，那时检索不按孩子收窄——与这一天之前的行为相同。
+   */
+  childId?: string
   ageBand: AgeBand
   interestTags: readonly string[]
   lookTags: readonly string[]
@@ -216,6 +230,14 @@ export type StoryPlanInput = {
    * 讲法归 `rag/prompt.ts` 管，这里只决定它放在用户提示词的哪个位置。
    */
   retrieval?: RetrievePair
+  /**
+   * 这一本属于哪个系列、排第几、手上有哪份圣经（2026-12-07）。
+   *
+   * `bible` 缺席 = 这一本是系列里的第 1 本，或上一本提取不出合格的配角——
+   * 两种情况下这一段的输出逐字节相同（不拼任何字），因为"没有圣经"与
+   * "不打算做系列"在这本故事里是同一件事：没有上一本的世界要接。
+   */
+  series?: SeriesRequest
 }
 
 /** system：身份、硬约束、输出形状。不随书变化，所以可以整段缓存 */
@@ -294,6 +316,13 @@ export function bookIntroLines(input: StoryPlanInput): string[] {
     input.wish
       ? `家长希望孩子从中得到：「${input.wish}」（家长原话）。` +
         '注意这是**给作者的暗线**，不许写成台词。'
+      : '',
+    // 系列圣经（2026-12-07）。放在主题与暗线之后、改稿意见之前：
+    //   它回答的是"这本书在哪个世界里"，属于开场设定，不是这一轮的追加指令。
+    //   没有 `bible` 时 `seriesBlock` 回空串，这一行被下面的 `filter(Boolean)` 丢掉——
+    //   于是独读一本书的提示词与 v6 逐字节相同（版本号仍然 +1，理由见文件头）。
+    input.series?.bible
+      ? seriesBlock({ order: input.series.order, bible: input.series.bible })
       : '',
     '',
     // 重写那一段放在最后（紧跟表单字段说明之前）：它是这一轮的追加指令，

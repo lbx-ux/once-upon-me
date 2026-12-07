@@ -564,10 +564,22 @@
 }
 
 /* 分享那一颗（2026-10-29）：成品书、非编辑模式下落在封面右上角。
-   与移除那颗同一个角、同一套纸底——但它是**一直在**的（分享不是一个模式里的动作），
-   所以尺寸也按"一直看得见"来定：12px 的字 + 8px 的边，最窄那一档封面（104px）
-   放得下"分享"两个字。`data-shared` 那一档只用颜色说"已经有活链接了"，
-   不换文案——"已分享"三个字在 104px 的封面上会压到书名条。 */
+   与移除那颗同一个角、同一套纸底。尺寸仍按最窄那一档封面（104px）来定：
+   12px 的字 + 8px 的边，放得下"分享"两个字。`data-shared` 那一档只用颜色说
+   "已经有活链接了"，不换文案——"已分享"三个字在 104px 的封面上会压到书名条。
+   ★ 2026-12-07 起它不再常显，只在指着这本书时出现（见下面那组 `hover: hover`
+   的规则）。原文这里写着"它是**一直在**的（分享不是一个模式里的动作）"——
+   那句话描述的是当时的行为，不是理由，用户这次点名要的是悬停才显示。
+   ★ 2026-12-07 同日：用户「这两个背景颜色变淡一点」——纸底 0.9 → 0.75，
+   让封面的色透上来一点。两颗共用这个数（下面那颗也写了同一个）。
+   淡底的账在下面那两个 accent 状态里补：纸底一淡，压在封面深色处的
+   accent 字就掉线（量过：最暗那一格 4.59 → 3.78），所以指着它、或它已经
+   分享出去时，纸底回到 0.95。 */
+
+/* accent 那两个状态把纸底回实（2026-12-07）：字从 `--ink` 换成 `--accent`
+   的时候，0.75 的纸底在深色封面上撑不住 4.5:1。0.95 是照着"封面全黑"标定的：
+   合成纸面 242，accent 在上面 4.64:1，刚过线。顺带量到的是，原来的 0.9
+   在全黑封面上只有 4.13——这一条以前就没够过，不是这次调淡才掉的。 */
 .shelf__share {
   position: absolute;
   z-index: 2;
@@ -577,7 +589,7 @@
   padding: 0 8px;
   border: 1px solid var(--hairline);
   border-radius: 999px;
-  background: rgba(var(--surface-rgb), 0.9);
+  background: rgba(var(--surface-rgb), 0.75);
   color: var(--ink);
   font: inherit;
   font-size: 12px;
@@ -588,17 +600,108 @@
 .shelf__share[data-shared='true'] {
   border-color: var(--accent);
   color: var(--accent);
+  background: rgba(var(--surface-rgb), 0.95);
 }
 
 .shelf__share:hover,
 .shelf__share:focus-visible {
   border-color: var(--accent);
   color: var(--accent);
+  background: rgba(var(--surface-rgb), 0.95);
 }
 
 .shelf__share:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* 接着写这本（2026-12-07，系列圣经）：成品书、非编辑模式，落**封面右下角**。
+ *
+ * ★ 不跟分享挤同一个角：分享在右上、它在右下，竖着排开。挤在一条横线上时，
+ *   最窄那一档封面（104px）扣掉两颗药丸与两个 6px 边距，正好一点不剩——
+ *   而 `--book-w` 的下限就是 104。"差不多放得下"在 104 那一档就是压字。
+ * ★ `top: calc(var(--cover-h) - 30px)` 是"离封面底边 6px"：24px 高的药丸 + 6px。
+ *   不用 `bottom` 是因为 `.shelf__slot` 比封面高一个书名条——`bottom: 6px`
+ *   会落进书名条里，压住书名。
+ * 配色与尺寸照分享那颗（`--surface-rgb` 的半透明纸底 + `--hairline` 边）：
+ *   同一批书封上的同一种控件，长得不一样会让人以为一个是另一本的。
+ *   那个透明度两颗各写一遍、数要一样（2026-12-07 从 0.9 降到 0.75，
+ *   动它的时候两边一起动）。
+ * ★ 2026-12-07 补的居中：分享是 `<button>`，浏览器自己把按钮里的字竖排居中
+ *   （量到上 4 / 下 4.5）；这一颗是 `<a>`，同样的 `height: 24` + `line-height: 1`
+ *   会让 12px 的行盒**贴着上沿**排（量到上 -1 / 下 9.5——字还顶出了白框 1px，
+ *   底下空着一条）。两行 `display: flex` 把它摆中间，与分享那颗同高同心。
+ *   不改成 `line-height: 22px`：这个字体的内容框是 15.5px，比行盒高，
+ *   拿行高算永远差那几像素。
+ */
+.shelf__series {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--cover-h) - 30px);
+  right: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: rgba(var(--surface-rgb), 0.75);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.shelf__series:hover,
+.shelf__series:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(var(--surface-rgb), 0.95);
+}
+
+.shelf__series:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 两颗药丸只在指着这本书时出现（2026-12-07，用户：「分享和接着写这几个
+   应该在鼠标放上去的时候才显示」）。
+ *
+ * 判据挂在 `.shelf__slot` 上，不是 `.shelf__book` 上：药丸和书是 slot 的两个
+ *   兄弟节点，挂在书上时指针一挪到药丸，书就"没悬停"了，药丸会在指头底下消失。
+ *
+ * `visibility` 跟着一起藏。只写 `opacity: 0` 的话，那颗透明按钮还接得住点击——
+ *   封面上会多出一片看不见的死区（点一下弹出分享框），也还占着 Tab 的一站；
+ *   反过来只写 `visibility: hidden` 则没有淡出。`:focus-within` 是键盘那一支：
+ *   Tab 落到书上时药丸现身，再按一下 Tab 就停到"分享"上（隐藏的元素不进 Tab 序列，
+ *   所以顺序上是"先看见、再点到"）。
+ *
+ * ★ 外面套 `hover: hover`：触屏没有指针悬停这回事，藏起来就是两颗永远点不到的
+ *   按钮。这条判据让带鼠标的笔电按悬停走、平板按常显走，各归各。
+ * ★ 淡入 0.16s 只是"出现得不像跳出来"；`prefers-reduced-motion` 下由下面那条
+ *   把 transition 摘掉，终态不变（指着就在、不指着就没有）。
+ */
+@media (hover: hover) {
+  .shelf__share,
+  .shelf__series {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 0.16s ease,
+      visibility 0.16s,
+      background-color 0.16s ease;
+  }
+
+  .shelf__slot:hover .shelf__share,
+  .shelf__slot:hover .shelf__series,
+  .shelf__slot:focus-within .shelf__share,
+  .shelf__slot:focus-within .shelf__series {
+    opacity: 1;
+    visibility: visible;
+  }
 }
 
 /* 被拖的那一本：抬起来。★ 位移与 `position: fixed` 都是内联样式（跟着指针走
@@ -746,6 +849,14 @@
 
   .shelf__book:hover {
     transform: none;
+  }
+}
+
+/* 药丸的淡入也摘掉：悬停那一支的终态是"指着就有"，中间过场不要 */
+@media (prefers-reduced-motion: reduce) {
+  .shelf__share,
+  .shelf__series {
+    transition: none;
   }
 }
 

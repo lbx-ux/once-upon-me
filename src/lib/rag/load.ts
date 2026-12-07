@@ -169,6 +169,12 @@ export async function ownChunksOf(store: AssetStore, owner: RagOwner): Promise<R
             ? node.body.filter((line) => typeof line === 'string')
             : [],
         })),
+        // 孩子这一格也现兜（2026-12-07）：`input` 在 `readStory` 里只过了信封，
+        //   `input.child` 是 `{}` 的草稿也读得回来。兜不到就不给这一格——
+        //   给了会让"不知道是谁写的"冒充"就是这个孩子写的"（见 `RagChunk.childId`）
+        ...(typeof draft.input.child?.childId === 'string' && draft.input.child.childId !== ''
+          ? { childId: draft.input.child.childId }
+          : {}),
       }),
     )
   }
@@ -257,6 +263,7 @@ export function createPlanRetriever(options: PlanRetrieverOptions): PlanRetrieve
       form: input.form,
       text: queryTextOf(input),
       owner: options.owner,
+      ...(input.childId === undefined ? {} : { childId: input.childId }),
       k,
       minScore,
       narrowedMinScore,

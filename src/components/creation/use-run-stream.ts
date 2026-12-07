@@ -66,6 +66,11 @@ export type RunPlan = {
   pages: number
   /** 这一本用哪个音色朗读。undefined = 这一本不配音 */
   voiceId?: string
+  /**
+   * 接着某一本写（2026-12-07）。值是锚点那本书的书号，undefined = 独立一本。
+   * 「第几本」不在这里：那是盘上的事实，服务端数（`storyInputOf` 的第三个参数）。
+   */
+  seriesId?: string
 }
 
 /**
@@ -403,6 +408,7 @@ export function useRunStream(args: {
       pages: plan.pages,
       form: plan.bookForm,
       ...(plan.voiceId ? { voiceId: plan.voiceId } : {}),
+      ...(plan.seriesId ? { seriesId: plan.seriesId } : {}),
       // 跑出来的是草稿：成品要等「确定生成」那一下（工单 03）
       status: 'draft',
     })

@@ -8,6 +8,7 @@ import { assetRoot } from '@/lib/books-runtime.ts'
 import { createUserStore, userSliceRoot } from '@/lib/asset-scope.ts'
 import { currentUserId } from '@/lib/auth/session.ts'
 import {
+  isBookId,
   isDraft,
   manifestPathOf,
   BOOK_FORMS,
@@ -183,6 +184,16 @@ export default async function CreatePage({
   //   但都落到"不配音"，所以这里合成一个判断就够了
   const voiceRaw = str(params['voice'])
   const voiceId = voiceRaw === '' || voiceRaw === 'off' ? undefined : voiceRaw
+  /**
+   * 接着某一本写（2026-12-07）。它从书架「接着写这本」来：先落到 `/home?series=…`，
+   * 那一屏的弹窗再把它挂到这里。
+   *
+   * 认不出（手改地址、老书签里没有）→ 照常开一本独立的：与 `form` 那一条同一条纪律，
+   *   "地址栏被人改了"不该让这一屏 500，也不该让用户白等一轮。
+   * 校验用 `isBookId`（引擎那一条，URL 里书号的判据）——系列号**就是**书号。
+   */
+  const seriesRaw = str(params['series'])
+  const seriesId = isBookId(seriesRaw) ? seriesRaw : ''
 
   const plan: RunPlan = {
     form: {
@@ -214,6 +225,7 @@ export default async function CreatePage({
     bookForm,
     pages,
     ...(voiceId ? { voiceId } : {}),
+    ...(seriesId ? { seriesId } : {}),
   }
   return <GenerationRun plan={plan} credits={creditBalance} />
 }

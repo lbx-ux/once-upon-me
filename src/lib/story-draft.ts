@@ -47,6 +47,7 @@ import {
   type ChildProfile,
   type RetrievalProvenance,
   type RetrievedChunkRef,
+  type SeriesOutcome,
 } from './engine/index.ts'
 import type { AssetStore } from './engine/providers/types.ts'
 import type { CreateBookBody } from './book-api.ts'
@@ -68,6 +69,18 @@ export type StoryInput = {
   pages?: number
   voiceId?: string
   status?: 'draft' | 'published'
+  /**
+   * 这一本属于哪个系列、排第几（2026-12-07）。两个一起出现，缺省 = 独立一本。
+   *
+   * `seriesId` 就是**第 1 本的书号**（`series-store.ts` 文件头那段），
+   *   而 `seriesOrder` 由开书那一刻数出来（`seriesOrderOf`），不是客户端报的。
+   * ★ 它必须随 `story.json` 一起留下：②逐页画那一步（`storyRequestOf` 重建请求）
+   *   要拿它盖到 `book.json` 上，而那条路读不到请求体，只读得到这份草稿。
+   *   少存了它的症状是"故事是对的、书也在架子上，只是不在系列里"——
+   *   一个要在书架上逐本点开才看得出来的坏法。
+   */
+  seriesId?: string
+  seriesOrder?: number
 }
 
 export type StoryDraft = {
@@ -96,6 +109,15 @@ export type StoryDraft = {
      *   答得出是哪一页哪一句被参考过（`hits` 里有出处与分数）。
      */
     retrieval?: RetrievalProvenance
+    /**
+     * 这一本与上一本接得怎么样（2026-12-07）。只有做成了续集的书才有。
+     *
+     * `status: 'degraded'` 是**照实记的降级**，不是失败：试了两版仍有名字没接上，
+     *   于是按独立一本交付（书本身是好的，`misses` 里记着谁没出现）。
+     * ★ 它必须落盘，理由与 `retrieval` 同一条：家长问"第二本怎么没提那只猫"，
+     *   答案要么在这里，要么不在任何地方——重跑一次拿不到当时那一版的对照。
+     */
+    series?: SeriesOutcome
   }
   /**
    * ①那一段的机器时间（毫秒）。②的 `stats.elapsedMs` 靠它把编故事算进去，
@@ -114,8 +136,19 @@ export function storyPathOf(bookId: string): string {
   return `${bookDirOf(bookId)}/${STORY_FILE}`
 }
 
-/** 一份请求体 + 真用上的那一版卡 → ①的输入。只在这里拼一次，别让每个路由各拼一遍 */
-export function storyInputOf(body: CreateBookBody, cardRevision: number): StoryInput {
+/**
+ * 一份请求体 + 真用上的那一版卡 → ①的输入。只在这里拼一次，别让每个路由各拼一遍。
+ *
+ * `series` 是**解析过**的那一份（`series-store.ts` 的 `resolveSeries` 的返回值），
+ *   不是请求体里那个 `seriesId`：请求只知道"接着哪本写"，第几本要数盘上的书。
+ *   路由在流里拿到它之后才调这里，所以这两个字段与 `cardRevision` 一样，
+ *   记的是**当时真用了什么**，不是客户端报了什么。
+ */
+export function storyInputOf(
+  body: CreateBookBody,
+  cardRevision: number,
+  series?: { id: string; order: number },
+): StoryInput {
   return {
     child: body.child,
     cardId: body.cardId,
@@ -126,6 +159,7 @@ export function storyInputOf(body: CreateBookBody, cardRevision: number): StoryI
     ...(body.pages !== undefined ? { pages: body.pages } : {}),
     ...(body.voiceId ? { voiceId: body.voiceId } : {}),
     ...(body.status ? { status: body.status } : {}),
+    ...(series ? { seriesId: series.id, seriesOrder: series.order } : {}),
   }
 }
 
@@ -145,6 +179,17 @@ export function storyRequestOf(input: StoryInput, card: CharacterCard): BookRequ
     ...(input.pages !== undefined ? { pages: input.pages } : {}),
     ...(input.voiceId ? { voiceId: input.voiceId } : {}),
     ...(input.status ? { status: input.status } : {}),
+    /**
+     * 续集那一段（2026-12-07）。②逐页画走这条路重建请求——它不读请求体，
+     * 只读得到 `story.json`，所以 `seriesId` / `seriesOrder` 必须从草稿里带回来，
+     * `Book.seriesId` / `seriesOrder` 才盖得上。
+     * ★ 只带 id/order，不带圣经：②拿它只是**标记归属**，不再拿它去校验正文——
+     * 那一版故事在①就定稿了，重新校验只会让"能画的"变成"画不了的"。
+     * 缺一个就当没有（半截的系列标记不是一个系列）。
+     */
+    ...(input.seriesId && typeof input.seriesOrder === 'number'
+      ? { series: { id: input.seriesId, order: input.seriesOrder } }
+      : {}),
   }
 }
 
@@ -196,6 +241,7 @@ export function asStoryDraft(raw: unknown, bookId: string): StoryDraft | null {
 
   const provenance = (record['provenance'] ?? {}) as Record<string, unknown>
   const retrieval = asRetrieval(provenance['retrieval'])
+  const series = asSeriesOutcome(provenance['series'])
   return {
     bookId: typeof record['bookId'] === 'string' ? record['bookId'] : bookId,
     input: input as unknown as StoryInput,
@@ -208,6 +254,7 @@ export function asStoryDraft(raw: unknown, bookId: string): StoryDraft | null {
       // 读回来的时候也认它：写出去、读回来丢掉一个字段，是那种"看起来没事、
       //   等有人要显示它时才发现"的不对称。形状不对就当没有（历史产物就是没有）
       ...(retrieval ? { retrieval } : {}),
+      ...(series ? { series } : {}),
     },
     planMs: typeof record['planMs'] === 'number' ? record['planMs'] : 0,
     createdAt: typeof record['createdAt'] === 'number' ? record['createdAt'] : 0,
@@ -259,6 +306,37 @@ function asRetrieval(raw: unknown): RetrievalProvenance | null {
     topScore: typeof topScore === 'number' ? topScore : null,
     hits,
   }
+}
+
+/**
+ * 系列对照的信封校验（写出去、读回来的对称）。
+ *
+ * 与 `asRetrieval` 同一条：形状不对就当没有，不去猜一个半截的对照。
+ *   `misses` 那一条一条也验——它是唯一会被人拿去解释"为什么不像上一本"的字段，
+ *   一条 `name: undefined` 显示出来就是"undefined 没接上"。
+ */
+function asSeriesOutcome(raw: unknown): SeriesOutcome | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const record = raw as Record<string, unknown>
+  const seriesId = record['seriesId']
+  const order = record['order']
+  const status = record['status']
+  const checks = record['checks']
+  if (typeof seriesId !== 'string' || seriesId === '') return null
+  if (typeof order !== 'number' || !Number.isInteger(order) || order < 1) return null
+  if (status !== 'kept' && status !== 'degraded') return null
+  if (typeof checks !== 'number' || !Number.isInteger(checks) || checks < 1) return null
+  const rawMisses = record['misses']
+  if (!Array.isArray(rawMisses)) return null
+
+  const misses: { name: string; note: string }[] = []
+  for (const item of rawMisses) {
+    if (!item || typeof item !== 'object') return null
+    const miss = item as Record<string, unknown>
+    if (typeof miss['name'] !== 'string' || typeof miss['note'] !== 'string') return null
+    misses.push({ name: miss['name'], note: miss['note'] })
+  }
+  return { seriesId, order, status, misses, checks }
 }
 
 export async function writeStory(store: AssetStore, draft: StoryDraft): Promise<void> {

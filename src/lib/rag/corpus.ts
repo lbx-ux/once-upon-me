@@ -81,6 +81,17 @@ export type RagChunk = {
    */
   theme: string | Any
   form: BookForm | Any
+  /**
+   * 写这本书的那个孩子（2026-12-07）。`library` 的种子条目没有它——样书不属于任何孩子。
+   *
+   * ★ 它是一道比 `owner` 更窄的边界：`owner` 是家长账号，一个账号下可以有好几个孩子
+   *   （`ChildProfile` 本来就是复数）。拿老大的书当老二的"范例"是错的——同一个账号，
+   *   两个孩子，那些句子写的是另一个孩子的生活。所以检索时若知道是哪个孩子在开书，
+   *   自家的 chunk 必须连 `childId` 一起对上（见 `retrieve.ts` 的 `childAdmits`）。
+   * ★ 可选：2026-12-07 之前落盘的 `story.json` 里没有 `childId` 这一格可读，
+   *   切块时也不会凭空造一个（同"空值不等于默认值"那条）。
+   */
+  childId?: string
   /** 给模型看的那段字。不含出处标识（见文件头） */
   text: string
   /** 给人的出处：`样书《小飞看见的那朵云》第 3 跨页 · 风来了` / `《…》第 7 页` */
@@ -188,6 +199,8 @@ export type StoryBookSource = {
   theme?: string
   form?: BookForm
   ageBand?: AgeBand
+  /** 写这本书的孩子。缺省 = 盘上那份草稿里没记（2026-12-07 之前的书），不补默认值 */
+  childId?: string
   pages: readonly StoryPageSource[]
 }
 
@@ -219,6 +232,7 @@ export function chunksFromStoryBook(book: StoryBookSource): RagChunk[] {
       ageBand: book.ageBand ?? ANY,
       theme: book.theme ?? ANY,
       form: book.form ?? ANY,
+      ...(book.childId === undefined ? {} : { childId: book.childId }),
       text: clampChunkText([scene, ...body].filter((line) => line !== '').join('\n')),
       source: `《${book.title}》第 ${page.pageNo} 页`,
     })
@@ -332,6 +346,12 @@ export function parseRagIndex(raw: unknown): RagIndex {
     if (ageBand !== ANY && !AGE_BANDS.includes(ageBand as AgeBand)) {
       fail(`${at} 的 ageBand「${ageBand}」不认识（只收 ${AGE_BANDS.join(' / ')} 与 ${ANY}）`)
     }
+    const childId = chunk['childId']
+    // 可选格：没有 = 老索引 / 种子条目。有就必须是非空字符串——
+    //   一条 `childId: null` 会让"这个孩子写的"与"不知道是谁写的"混成同一件事
+    if (childId !== undefined && (typeof childId !== 'string' || childId === '')) {
+      fail(`${at} 的 childId 不是非空字符串`)
+    }
     chunks.push({
       id: need('id'),
       kind: kind as RagKind,
@@ -339,6 +359,7 @@ export function parseRagIndex(raw: unknown): RagIndex {
       ageBand: ageBand as AgeBand | Any,
       theme: need('theme'),
       form: need('form') as BookForm | Any,
+      ...(childId === undefined ? {} : { childId: childId as string }),
       text: need('text'),
       source: need('source'),
     })

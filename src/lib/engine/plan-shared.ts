@@ -56,6 +56,7 @@ import {
   type PageReview,
 } from './review.ts'
 import { judgeIfSuspect } from './review-judge.ts'
+import { seriesViolations, type SeriesOutcome } from './series.ts'
 import type { StoryPlanInput } from '../prompts/story-plan.ts'
 import type { RetrievalProvenance } from './domain.ts'
 import type { RetrievePair } from '../rag/retrieve.ts'
@@ -183,6 +184,37 @@ export async function planSharedStory(
     )
   }
 
+  /**
+   * 系列圣经（2026-12-07）：与独读版同一道检查，但**没有重试**。
+   *
+   * 共读版是"提纲 + 三段展开"四次调用拼出来的，这时候整本已经写完。
+   * 为几个名字重来一遍等于把四次调用再花一次，而且"哪一版被交付"会说不清。
+   * 所以这里的处置与上面的语义复核一致：**不重试、也不拒发**——按独立一本交付，
+   * 结果写进 `series`，那条非致命事件把原因说出去。
+   */
+  let series: SeriesOutcome | undefined
+  if (input.series?.bible) {
+    const misses = seriesViolations(built.tree, input.series.bible)
+    series = {
+      seriesId: input.series.id,
+      order: input.series.order,
+      status: misses.length === 0 ? 'kept' : 'degraded',
+      misses,
+      checks: 1,
+    }
+    if (misses.length > 0) {
+      opts.emit({
+        kind: 'error',
+        stage: 'planning',
+        code: 'series-degraded',
+        message:
+          `这一版故事里没有出现上一本的伙伴（${misses.map((miss) => miss.name).join('、')}），` +
+          '已按独立一本交付',
+        fatal: false,
+      })
+    }
+  }
+
   opts.emit({
     kind: 'plan-ready',
     stage: 'planning',
@@ -201,6 +233,7 @@ export async function planSharedStory(
     modelId,
     promptVersion: SHARED_PLAN_VERSION,
     ...(retrieval === null ? {} : { retrieval: retrieval.provenance }),
+    ...(series === undefined ? {} : { series }),
   }
 }
 

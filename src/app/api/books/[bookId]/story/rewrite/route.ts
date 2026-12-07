@@ -36,6 +36,7 @@ import { readStory, storyRequestOf, writeStory, type StoryDraft } from '@/lib/st
 import { serverEnv } from '@/lib/settings/server-env.ts'
 import { createUserStore, userSliceRoot } from '@/lib/asset-scope.ts'
 import { createPlanRetriever, ownerOf } from '@/lib/rag/load.ts'
+import { readSeriesBible } from '@/lib/series-store.ts'
 import { requireCapability } from '@/lib/auth/session.ts'
 
 export const runtime = 'nodejs'
@@ -194,15 +195,35 @@ export async function POST(
         //   家长说"结局改成她带着全班一起飞"时，检索那一栏里的反例正是"他读过的落点"，
         //   而范例是他自己以前那几本的句子——续写这一件事本来就该看着旧稿写。
         //   （与"开一本"那条一样：建这个函数不读盘，失败由引擎发事件）
+        // 检索（2026-10-19，`.scratch/rag`）。建这个函数不读盘——语料是惰性的，
+        //   读不到会抛在 `plan.ts` 的 `retrieveOnce` 里，由它发事件（那里有事件工厂）。
+        //   所以这一行不需要 try/catch：它挡不住任何东西，只会把失败变成静默。
         const retriever = createPlanRetriever({ store, owner: ownerOf(guard.session.userId) })
 
-        const plan = await planBook(request, {
-          providers,
-          onEvent,
-          reviseNote: note,
-          retriever,
-          onDelta,
-        })
+        /**
+         * 重写一版也要过那道系列检查（2026-12-07）。
+         *
+         * `storyRequestOf` 从草稿里带回来的 `series` 只有 id/order、没有圣经——
+         *   ②逐页画只需要归属，而这一条是**重新编故事**，家长那句"把那只猫删掉"
+         *   真能把伙伴删掉。所以这里把盘上的圣经读回来，让 `plan.ts` 的 ③-c 再判一次：
+         *   接不上就带名字重试，两次还接不上就照实降级（`series-degraded`）。
+         * 读不到圣经（锚点删了、当年就没提出来）是合法结果：这一版按独立一本编，
+         *   `provenance.series` 缺席——那是"这一版没对照过"，不是"这一本不在系列里"
+         *   （归属还在 `input.seriesId` 上）。
+         */
+        const bible = request.series ? await readSeriesBible(store, request.series.id) : null
+        const plan = await planBook(
+          request.series
+            ? { ...request, series: { ...request.series, ...(bible ? { bible } : {}) } }
+            : request,
+          {
+            providers,
+            onEvent,
+            reviseNote: note,
+            retriever,
+            onDelta,
+          },
+        )
         await chain
         const next: StoryDraft = {
           ...draft,
@@ -214,6 +235,8 @@ export async function POST(
             // 重写一版会把上一版的出处整个换掉：这个字段说的是"盘上这一版
             //   是看着什么写的"，不是"这一路上一共看过什么"（与 `attempts` 同一条口径）
             ...(plan.retrieval ? { retrieval: plan.retrieval } : {}),
+            // 系列对照同理：上面重判过一遍，判出来的是什么就写什么
+            ...(plan.series ? { series: plan.series } : {}),
           },
           planMs: plan.elapsedMs,
           // ★ `createdAt` 不动；`editedAt` 清掉（见文件头第 3、4 条）

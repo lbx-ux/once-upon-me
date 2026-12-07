@@ -1,11 +1,16 @@
-import CreateLanding, { type ChildOption } from '@/components/studio/CreateLanding.tsx'
-import { userSliceRoot } from '@/lib/asset-scope.ts'
+import CreateLanding, {
+  type ChildOption,
+  type SeriesPick,
+} from '@/components/studio/CreateLanding.tsx'
+import { createUserStore, userSliceRoot } from '@/lib/asset-scope.ts'
 import { currentUserId } from '@/lib/auth/session.ts'
 import { assetRoot } from '@/lib/books-runtime.ts'
 import { listCardItems } from '@/lib/cards-list.ts'
 import { listDemoCardPicker, type CardPickList } from '@/lib/children-list.ts'
 import { listChildren } from '@/lib/children-source.ts'
 import { assetUrlOf } from '@/lib/asset-url.ts'
+import { isBookId } from '@/lib/engine/index.ts'
+import { listBooks, noCovers } from '@/lib/library.ts'
 
 /**
  * /home —— 工作台的「创作」那一屏
@@ -68,7 +73,12 @@ async function ownCardPicker(root: string): Promise<CardPickList> {
   }
 }
 
-export default async function CreateHome() {
+export default async function CreateHome({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
+  const params = await searchParams
   const userId = await currentUserId()
   const root = assetRoot()
   const { cards, nameOf, faceOf } = userId
@@ -92,5 +102,32 @@ export default async function CreateHome() {
   // ★ 额度 2026-10-30 起**不在这一屏读**：那条「还剩 N 本 / 兑换」从这一屏拿掉了
   //   （用户：「额度用完了，不要显示在这，不好看」）。额度改在 `/account` 那一行看，
   //   而真用完时出图那一路的 402 会把人指去兑换。
-  return <CreateLanding cards={picks} />
+  const series = await seriesOf(params, root, userId)
+  return <CreateLanding cards={picks} {...(series ? { series } : {})} />
+}
+
+/**
+ * 书架「接着写这本」带过来的那一格（2026-12-07）：`?series=<书号>`。
+ *
+ * 带过来的只是"点了哪本书"。这里多读一次书名，是为了横幅上能写
+ *   《小乐的第一天》而不是一串书号；读不到（那本删了、目录半截、手改地址）
+ *   就当没有——横幅不出现，照样能开一本独立的。**不是报错**：
+ *   这一条只是让"续集"这件事有个显眼的入口，不是开书的前提。
+ * 只认登录那一支：系列是"我书架上的那本"，访客没有书架。
+ */
+async function seriesOf(
+  params: Record<string, string | string[] | undefined>,
+  root: string,
+  userId: string | null,
+): Promise<SeriesPick | undefined> {
+  const raw = typeof params['series'] === 'string' ? params['series'].trim() : ''
+  // 系列号就是书号，判据用引擎那一条（`create/page.tsx` 那边是同一句）
+  if (!userId || !isBookId(raw)) return undefined
+  try {
+    const books = await listBooks(await createUserStore(root, userId), noCovers)
+    const anchor = books.find((book) => book.bookId === raw)
+    return anchor ? { id: raw, title: anchor.title } : undefined
+  } catch {
+    return undefined
+  }
 }

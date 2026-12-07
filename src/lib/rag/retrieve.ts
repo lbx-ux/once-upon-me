@@ -12,10 +12,10 @@
  *
  *   但两个极性的过滤强度不同，这是本模块最需要读懂的一处：
  *
- *   | 极性      | owner                | ageBand                    | theme        | form              |
- *   | --------- | -------------------- | -------------------------- | ------------ | ----------------- |
- *   | `example` | 库 + 自己            | 同档或相邻一档或通配   | 同主题或通配 | 同形态或通配      |
- *   | `avoid`   | 只取自己         | 不过滤                     | 不过滤       | 同形态或通配      |
+ *   | 极性      | owner                | ageBand                    | theme        | form              | childId                    |
+ *   | --------- | -------------------- | -------------------------- | ------------ | ----------------- | -------------------------- |
+ *   | `example` | 库 + 自己            | 同档或相邻一档或通配   | 同主题或通配 | 同形态或通配      | 自己那侧必同孩子（知道是谁时）|
+ *   | `avoid`   | 只取自己         | 不过滤                     | 不过滤       | 同形态或通配      | 同上                       |
  *
  *   · `example` 为什么要"相邻一档"：语料库里那 96 条全是 `4-6`（12 本样书的
  *     主角都写着"约 5 岁"）。只收同档的话，一个 7 岁孩子的请求一条范例都取不到——
@@ -49,6 +49,17 @@
  *   与仓库现有的「别人的书 id 在你那一片里不存在 → 404」是同一条纪律，
  *   而它比 404 严重得多（那是读不到，这是读到了别人的）。
  *   `retrieve.test.ts` 里有一条专测这个。
+ *
+ * 三-b、`childId` 是同一道边界里面更窄的一层（2026-12-07）
+ *
+ *   一个家长账号下可以有好几个孩子（`ChildProfile` 是复数，产品就是这么用的）。
+ *   老大的书给老二当范例，账面上的 `owner` 全对，内容却全是另一个孩子的事——
+ *   他喜欢的角色、他的生活、他被写进去的那几句。
+ *   所以：**知道是哪个孩子在开这本书时**，自家那侧的 chunk 必须连 `childId` 一起对上；
+ *   库里的样书没有 `childId`，它们不属于任何孩子，照常准入。
+ *   不知道是谁（脚本、测试、只报了 owner 的调用方）→ 不按孩子收窄，行为与这一天之前相同。
+ *   ★ 收严的方向只有一个：盘上那份草稿没记 `childId` 的老书，在这个孩子名下**不会被取到**。
+ *     反过来（认不出是谁就全给）等于把"分不清"当成"都是他的"，而那正是这条要防的事。
  *
  * 四、阈值按池子的收窄程度分两档（2026-10-19，判据 4 第二轮）
  *
@@ -88,6 +99,11 @@ export type RetrieveQuery = {
   text: string
   /** 检索发起人。`avoid` 只在这个人的片里取（隐私边界） */
   owner: string
+  /**
+   * 写这本书的那个孩子（2026-12-07）。给了它，自家那侧的 chunk 必须同孩子才准入
+   * （见文件头第三节-b）。不传 = 不按孩子收窄——脚本与测试走的就是这一档。
+   */
+  childId?: string
   polarity: RetrievePolarity
   /** 取几条 */
   k: number
@@ -178,6 +194,18 @@ function ownerAdmits(chunk: RagChunk, query: RetrieveQuery): boolean {
 }
 
 /**
+ * 孩子这一层（文件头第三节-b）。三条一次说完：
+ * - 请求里没说是哪个孩子 → 不收窄（老行为，脚本/测试走这一档）；
+ * - 库里的条目（没有 `childId`）→ 不属于任何孩子，照常准入；
+ * - 自家条目 → `chunk.childId` 必须与请求一致；没记 `childId` 的老书不算。
+ */
+function childAdmits(chunk: RagChunk, query: RetrieveQuery): boolean {
+  if (query.childId === undefined) return true
+  if (chunk.owner === RAG_OWNER_LIBRARY) return true
+  return chunk.childId === query.childId
+}
+
+/**
  * 一条 chunk 能不能进这次检索的候选集。
  * `excluded` 给 `retrieveBoth` 用：同一条不许既当正例又当反例（见那个函数）。
  */
@@ -185,6 +213,7 @@ function admits(chunk: RagChunk, query: RetrieveQuery, excluded: ReadonlySet<str
   if (excluded.has(chunk.id)) return false
   return (
     ownerAdmits(chunk, query) &&
+    childAdmits(chunk, query) &&
     bandAdmits(chunk, query) &&
     themeAdmits(chunk, query) &&
     formAdmits(chunk, query)

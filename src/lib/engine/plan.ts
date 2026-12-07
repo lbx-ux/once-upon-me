@@ -30,6 +30,7 @@ import type { BookForm, RetrievalProvenance, RetrievedChunkRef, StoryTree } from
 import { branchPagesOf, buildTree, type TreeProblem } from './tree.ts'
 import { reviewInput, reviewInputText, reviewProblemText, reviewStory } from './review.ts'
 import { judgeIfSuspect } from './review-judge.ts'
+import { SERIES_ATTEMPTS, seriesViolations, type SeriesOutcome } from './series.ts'
 import type { EngineEventPayload } from './events.ts'
 import type { TextDelta, TextGenerator, TextRequest } from './providers/types.ts'
 import type { RetrievePair } from '../rag/retrieve.ts'
@@ -88,6 +89,14 @@ export type PlanOutcome = {
    *   有值 = 检索跑了，`hits` 为空也是有信息量的（这次没取到相近的）。
    */
   retrieval?: RetrievalProvenance
+  /**
+   * 系列圣经的对照结果（2026-12-07）。只有"手上有圣经"的那一轮才有这个字段。
+   *
+   * ★ `status: 'degraded'` **不是失败**：这一版故事过了 Schema / 树形 / 内容审核三道闸，
+   *   只是有几个上一本的伙伴没接上。它按独立一本交付，而这个字段是那句"为什么不像上一本"
+   *   的答案。与 `retrieval` 同一条写法：不做这件事时不给字段，不塞一个空对象。
+   */
+  series?: SeriesOutcome
 }
 
 export type PlanOptions = {
@@ -228,6 +237,13 @@ export async function planStory(input: StoryPlanInput, opts: PlanOptions): Promi
    *   在**说给家长听的那句话**上不是。记最后一次，是因为重试提示用的也是最后一次那条。
    */
   let lastReview: string | null = null
+  /**
+   * 系列约束单独数（2026-12-07）。它**不从 `attempt` 推**：前几次可能死在 Schema 或内容审核上，
+   * 那些尝试根本没走到系列检查。用 `attempt` 当计数的话，一本连错三次格式的书会在第一次
+   * 真正碰到系列检查时就"用尽预算"，直接降级——而它一次都没试过带名字重写。
+   */
+  let seriesChecks = 0
+  let series: SeriesOutcome | null = null
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     opts.emit({ kind: 'stage', stage: 'planning', phase: 'begin', attempt, total: maxAttempts })
@@ -408,6 +424,61 @@ export async function planStory(input: StoryPlanInput, opts: PlanOptions): Promi
       continue
     }
 
+    /**
+     * ③-c 系列圣经（2026-12-07）：上一本里的伙伴还在不在。
+     *
+     * 位置在内容审核与语义复核**之后**，与那句"内容没过的故事不该得到 `plan-ready` 的承诺"
+     * 是同一条次序：先保证这一版是安全的、能读的，再问它是不是续集。
+     * 顺序反过来（先查名字）的代价是：一个名字没接上就跳过了审核，那一版可能本来就有红线；
+     * 而这里拿到手的是一棵**已经可以交付**的树——所以两次都用尽时，它可以退回独立一本，
+     * 而不是让整本打水漂。
+     *
+     * ★ 它用 `continue` 走的是同一条重试路（重发同一个 prompt + 上一轮的问题），
+     *   不另开一条"只改名字"的路：那会是第二次生成，而两次生成里哪一次被交付说不清。
+     * ★ 预算按 `seriesChecks` 单独数，见上面那个变量的注释。
+     */
+    series = null
+    if (input.series?.bible) {
+      const misses = seriesViolations(built.tree, input.series.bible)
+      seriesChecks += 1
+      const canRetry = misses.length > 0 && seriesChecks < SERIES_ATTEMPTS && attempt < maxAttempts
+      if (canRetry) {
+        const message =
+          `第 ${attempt} 次：系列里的伙伴没接上\n` +
+          misses.map((miss) => `- 「${miss.name}」一次都没在正文里出现`).join('\n')
+        failures.push(message)
+        lastReview = null
+        opts.emit({
+          kind: 'retry',
+          stage: 'planning',
+          attempt,
+          maxAttempts,
+          reason: `上一本的伙伴没接上（${misses.map((miss) => miss.name).join('、')}）`,
+        })
+        continue
+      }
+      series = {
+        seriesId: input.series.id,
+        order: input.series.order,
+        status: misses.length === 0 ? 'kept' : 'degraded',
+        misses,
+        checks: seriesChecks,
+      }
+      if (misses.length > 0) {
+        // 非致命：这一本照常交付，只是不再是这个系列的续集。不许静默——
+        //   家长问"第二本为什么没有朵朵"时，答案得在日志与 provenance 里找得到。
+        opts.emit({
+          kind: 'error',
+          stage: 'planning',
+          code: 'series-degraded',
+          message:
+            `这一版故事里没有出现上一本的伙伴（${misses.map((miss) => miss.name).join('、')}），` +
+            '已按独立一本交付',
+          fatal: false,
+        })
+      }
+    }
+
     opts.emit({
       kind: 'plan-ready',
       stage: 'planning',
@@ -428,6 +499,7 @@ export async function planStory(input: StoryPlanInput, opts: PlanOptions): Promi
       promptVersion: STORY_PLAN_VERSION,
       // 没开检索时不给这个字段（不是给一个空的）——见 PlanOutcome 那条注释
       ...(retrieval === null ? {} : { retrieval: retrieval.provenance }),
+      ...(series === null ? {} : { series }),
     }
   }
 

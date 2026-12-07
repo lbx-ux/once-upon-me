@@ -742,6 +742,26 @@ export default function ShelfDashboard({
                 </button>
               )}
 
+              {/* 接着写这本（2026-12-07，系列圣经）。只给成品书、非编辑模式——
+                  与分享同一批：草稿还在改，从一本没定稿的书往下写，孩子会先读到
+                  一个连家长都没认可的开头。
+                  ★ 带过去的 `seriesId` 是**锚点**的书号：这一本自己如果是第 2 本，
+                    它的 `seriesId` 指着第 1 本；如果它就是第 1 本（没有 `seriesId`），
+                    锚点就是它自己。两者都因此落到同一个系列上。
+                  ★ 文案是「接着写」而不是「接着写这本」：104px 的封面放得下三个字，
+                    五个字会压到右上角那颗「分享」。完整句子在 `aria-label` / `title` 里。 */}
+              {!editing && book.status === 'published' && (
+                <Link
+                  className="shelf__series"
+                  data-nodrag=""
+                  href={`/home?series=${encodeURIComponent(book.seriesId ?? book.bookId)}`}
+                  aria-label={`接着《${book.title}》写下一本`}
+                  title="接着这本写下一本：沿用它的世界和伙伴"
+                >
+                  接着写
+                </Link>
+              )}
+
               {editing && (
                 /* 移除那一颗是真的按钮（`data-nodrag` 让拖动的 pointerdown 放过它）：
                    它点下去有动作，所以它该有按钮的语义与名字 */

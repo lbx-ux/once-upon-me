@@ -61,6 +61,7 @@ import { createFsEventLog } from '@/lib/event-log.ts'
 import { assetRoot, bookExists, finishRun, runKeyOf, tryStartRun } from '@/lib/books-runtime.ts'
 import { userFailureOf } from '@/lib/provider-messages.ts'
 import { storyInputOf, writeStory } from '@/lib/story-draft.ts'
+import { resolveSeries } from '@/lib/series-store.ts'
 import { coverUrlOf as coverUrlIn, runtimeAssetUrl } from '@/lib/book-source.ts'
 import { listBooks, noCovers, SHELF_COVER_WIDTH } from '@/lib/library.ts'
 import { applyOrder, loadOrder, pruneOrder, saveOrder } from '@/lib/shelf-order.ts'
@@ -233,8 +234,6 @@ export async function POST(req: NextRequest): Promise<Response> {
   const bookId = bookIdOf(request)
   /** 租约按人记：见 `runKeyOf` 那段（同一个主题在两个人手上是同一个书号） */
   const runKey = runKeyOf(guard.session.userId, bookId)
-  /** ①的输入原样留下来（`story.json` 要它）：②与"重写一版"都靠它，不让客户端再传一遍 */
-  const storyInput = storyInputOf(body, card.revision)
 
   /**
    * ★ 已经画过的书，不许再编一遍故事。
@@ -356,7 +355,27 @@ export async function POST(req: NextRequest): Promise<Response> {
         //   所以这一行不需要 try/catch：它挡不住任何东西，只会把失败变成静默。
         const retriever = createPlanRetriever({ store, owner: ownerOf(guard.session.userId) })
 
-        const plan = await planBook(request, { providers, onEvent, retriever, onDelta })
+        /**
+         * 系列（2026-12-07）：接着某一本写。
+         *
+         * ★ 放在流里、不放开头那一段：它会读盘，还可能**现场花一次文本调用**
+         *   从锚点那本提一份圣经（`series-store.ts` 的 `resolveSeriesBible`）。
+         *   放在开头，这一次调用会挡在 HTTP 头之前——界面上是"点了开书、
+         *   好几秒什么都没发生"，与"服务挂了"长得一样。
+         * 它自己把会抛的几步都收了：真提不出来就是"没有圣经"，照常编一本独立的好书。
+         */
+        const series = body.seriesId
+          ? await resolveSeries({ store, seriesId: body.seriesId, text: providers.text })
+          : undefined
+        /** ①的输入原样留下来（`story.json` 要它）：②与"重写一版"都靠它，不让客户端再传一遍 */
+        const storyInput = storyInputOf(body, card.revision, series)
+
+        const plan = await planBook(series ? { ...request, series } : request, {
+          providers,
+          onEvent,
+          retriever,
+          onDelta,
+        })
         await chain
         // 先写盘、再发收尾帧（文件头最后那一段）
         await writeStory(store, {
@@ -370,6 +389,9 @@ export async function POST(req: NextRequest): Promise<Response> {
             // 检索的出处（2026-10-19）：家长问"这本书为什么像书单里那本"时，
             //   答案在这里。没开检索的那一轮没有这个字段（不是给个空的）
             ...(plan.retrieval ? { retrieval: plan.retrieval } : {}),
+            // 系列对照（2026-12-07）：家长问"第二本怎么没提那只猫"时，答案在这里
+            //   （`degraded` + `misses` 就是"按独立一本交付了，它没出现"）
+            ...(plan.series ? { series: plan.series } : {}),
           },
           planMs: plan.elapsedMs,
           createdAt: startedAt,

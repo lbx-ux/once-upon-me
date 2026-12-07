@@ -75,7 +75,22 @@ export type ChildOption = {
   faceUrl: string
 }
 
-export default function CreateLanding({ cards }: { cards: ChildOption[] }) {
+/**
+ * 「接着某本写」带过来的那一格（2026-12-07，系列圣经）。
+ *
+ * `id` 是锚点那本书的书号（系列号就是它，见 `series-store.ts` 文件头），
+ *   `title` 由 `/home` 在服务端读出来——只为了横幅上写得出书名，
+ *   写一串书号给家长看没有意义。
+ */
+export type SeriesPick = { id: string; title: string }
+
+export default function CreateLanding({
+  cards,
+  series,
+}: {
+  cards: ChildOption[]
+  series?: SeriesPick
+}) {
   const router = useRouter()
   const { current: voiceId, setVoice, voices, voiceError } = useVoice()
   const { allowed: mayCreate, configured } = useAuth()
@@ -112,6 +127,15 @@ export default function CreateLanding({ cards }: { cards: ChildOption[] }) {
    */
   const [setupOpen, setSetupOpen] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
+  /**
+   * 横幅右边那颗「这一本单独写」（2026-12-07）。
+   *
+   * 一个布尔，不是把 `series` 从 props 里改掉：这一屏是服务端给的，
+   *   而"这一轮不接着写了"只是这一轮的打算——退出去再进来，入口还在那儿。
+   * 关掉之后这一轮走的路与"从来没点过「接着写这本」"完全一样（`startRun` 不挂 `series=`）。
+   */
+  const [seriesOff, setSeriesOff] = useState(false)
+  const activeSeries = series && !seriesOff ? series : undefined
   const cardRef = useRef<HTMLDivElement>(null)
   const voiceRef = useRef<HTMLDivElement>(null)
   /** 弹窗关掉之后焦点要回的那一颗（`startRun` 那条不走——它把人带离了这一屏） */
@@ -339,6 +363,11 @@ export default function CreateLanding({ cards }: { cards: ChildOption[] }) {
        写进地址而不是只挂在组件状态上：刷新、书签、从别处点回来都要回到同一轮
        （与 `pages` / `voice` 同一条），而 `/create` 那边是服务端读它 */
     params.set('form', choice.form)
+    /* 接着某一本写（2026-12-07）：`/create` 只负责把它带进请求体，
+       第几本由服务端数（`series-store.ts` 的 `seriesOrderOf`）。
+       挂在这一条 `router.push` 上而不是另一条路：它与 `pages` / `form` 同一条纪律——
+       一次运行的参数只有一个家，就是这串地址 */
+    if (activeSeries) params.set('series', activeSeries.id)
     router.push(`/create?${params.toString()}`)
   }
 
@@ -477,6 +506,23 @@ export default function CreateLanding({ cards }: { cards: ChildOption[] }) {
           <path d="M12 33c6-8 13-14 22-19" />
         </svg>
       </h1>
+
+      {/* 「接着《…》写」（2026-12-07）。书架「接着写这本」→ `/home?series=<书号>` 就到了这里。
+          ★ 它是**一条可退出的提示**，不是一个模式：右边那颗「这一本单独写」
+            把这一轮变回独立一本，走的路与没点过那个入口完全一样。
+          ★ 它没有自己的进场步（`useEnterTimeline` 按类名给 `.cl__pills` / `.cl__card`
+            写步，不按 nth-child）——带着 `?series=` 进来时它是第一帧就在的东西，
+            "进场时从下面浮上来"会让它看起来比页面晚一拍出现。 */}
+      {activeSeries && (
+        <p className="cl__series">
+          <span className="cl__series-text">
+            接着《{activeSeries.title}》写 · 这一本沿用它的世界和伙伴
+          </span>
+          <button type="button" className="cl__series-off" onClick={() => setSeriesOff(true)}>
+            这一本单独写
+          </button>
+        </p>
+      )}
 
       <div className="cl__pills">
         <div className="cl__pick" ref={cardRef}>

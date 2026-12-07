@@ -135,6 +135,21 @@ export function stubProviders(planJson: string): {
   })
 
   const replyOf = (req: TextRequest): string => {
+    /**
+     * 系列圣经的提取（2026-12-07）。第 1 本在 `--mode=stub` 里跑完时，路由会顺手问一句
+     *   "这本里有没有下一本还能接住的伙伴"。替身照实答：**没有**。
+     *
+     *   那份剧本里除了小宇没有第二个有名字的人（恐龙云、云船都不是名字），
+     *   而空数组是提取器明说的合法答案（`prompts/series-bible.ts`）。编两个人出来的话，
+     *   接着这本写的续集就会被按"名字没接上"降级——一条替身自己造出来的故障。
+     *   于是这一档没有圣经，续集照常按独立一本编，而那正是"第 1 本没有可接的配角"。
+     */
+    if ((req.system ?? '').includes('你是绘本系列的设定整理员')) {
+      return JSON.stringify({
+        world: '午后草地上，天空低得能伸手够到云，云会慢慢变出形状',
+        characters: [],
+      })
+    }
     if ((req.system ?? '').includes('只写**提纲**')) {
       const lines = (nodes: Record<string, unknown>[]): string[] =>
         nodes.map((node) => String(node['scene'] ?? ''))

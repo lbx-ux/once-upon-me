@@ -58,6 +58,15 @@ export type BookSummary = {
   createdAt: number
   /** 没有封面就照实没有，不许拿第一页冒充。故事草稿一定是 `null`：一页都还没画 */
   coverUrl: string | null
+  /**
+   * 这一本属于哪个系列、排第几（2026-12-07）。缺省 = 独立一本。
+   *
+   * 两个字段一起出现，与 `Book` / `StoryInput` 同一条写法。它们在这里不是为了显示
+   * （序号与「接着写这本」有自己的入口），而是给 `series-store.ts` 的 `seriesOrderOf`
+   * 数"这个系列到第几本了"——数不出来，第 3 本会拿到 2。
+   */
+  seriesId?: string
+  seriesOrder?: number
 }
 
 /**
@@ -130,6 +139,8 @@ export function summarize(book: Book, coverUrl: string | null): BookSummary {
     cardId: book.cardId,
     createdAt: book.createdAt ?? 0,
     coverUrl,
+    ...(book.seriesId ? { seriesId: book.seriesId } : {}),
+    ...(typeof book.seriesOrder === 'number' ? { seriesOrder: book.seriesOrder } : {}),
   }
 }
 
@@ -165,6 +176,12 @@ export function summarizeStory(bookId: string, draft: StoryDraft, drawn = 0): Bo
     cardId: draft.input.cardId,
     createdAt: draft.createdAt ?? 0,
     coverUrl: null,
+    // 还没装订的续集也算在这个系列的号里：第 2 本写到一半时再开第 3 本，
+    //   它拿到的号要跳过第 2 本，否则两本会抢同一个"第 2 本"
+    ...(draft.input.seriesId ? { seriesId: draft.input.seriesId } : {}),
+    ...(typeof draft.input.seriesOrder === 'number'
+      ? { seriesOrder: draft.input.seriesOrder }
+      : {}),
   }
 }
 

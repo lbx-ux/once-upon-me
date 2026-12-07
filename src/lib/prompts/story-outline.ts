@@ -23,6 +23,7 @@
 
 import { retrievalBlock } from '../rag/prompt.ts'
 import { CHOICE_ICONS } from '../engine/domain.ts'
+import { seriesBlock } from './series-bible.ts'
 import {
   choicePageOf,
   expansionJsonSchema,
@@ -40,8 +41,12 @@ import { AGE_RULES, RED_LINES, bookIntroLines, type StoryPlanInput } from './sto
  *   B 支从第 5 页起逐句复述 A 支（同一盏小灯、同一句晚安、同一个早晨）。根因是 v1 写了一句
  *   "两支的下标一一对应"，模型把它读成了"两条支要写得一样"。现在两条支从分岔起就各走各的，
  *   只有最后 1–2 行允许回环；展开那一步也明说"别的段不是你要写的"。
+ *
+ * `@v2` → `@v3`（2026-12-07）：系列圣经那一段（`seriesBlock`）。提纲与展开**两步都拼**
+ *   同一段——提纲里写了名字、展开时又被改掉的坏法不罕见，而两步共用同一份圣经时，
+ *   它至少看到的说法是一致的。没有系列时两份提示词逐字节等于 v2。
  */
-export const SHARED_PLAN_VERSION = 'story-shared@v2'
+export const SHARED_PLAN_VERSION = 'story-shared@v3'
 
 /** 提纲的 system。页数不进这里（它随每一本书变，在 user 消息里）。 */
 export function sharedOutlineSystem(): string {
@@ -244,6 +249,12 @@ export function sharedExpandUser({ input, outline, section, previous }: ExpandIn
     `主角：${input.childName}（名字念 ${input.nameReading}，别念错）。`,
     `年龄档：${input.ageBand}。语言规则：${AGE_RULES[input.ageBand]}`,
     `主题：「${input.theme}」（家长原话）`,
+    // 系列圣经（2026-12-07）：展开这一步也拼，理由见 `SHARED_PLAN_VERSION` 那段。
+    //   没有系列时这一项是空串，被 `join` 变成一行空行——v2 那个位置本来就有空行，
+    //   所以逐字节不变。
+    input.series?.bible
+      ? seriesBlock({ order: input.series.order, bible: input.series.bible })
+      : '',
     '',
     `【整本的提纲】读一条路 ${pages} 页（主干 ${main} 页 + 每支 ${tail} 页）`,
     ...outlineLines,

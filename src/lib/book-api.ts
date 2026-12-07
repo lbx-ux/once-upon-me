@@ -57,6 +57,16 @@ export type CreateBookBody = {
    */
   status?: BookStatus
   /**
+   * 接着某一本写（2026-12-07）。值是**那本书的书号**，也就是这个系列的锚点。
+   *
+   * 不填 = 独立一本。填了 = 这一本是那个系列的第 2 本、第 3 本……
+   *   "第几本"由服务端数（`series-store.ts` 的 `seriesOrderOf`），不由客户端报：
+   *   客户端只知道它点了哪本书，而"这个系列现在到第几本"是盘上的事实。
+   * ★ 它不参与书号指纹（`bookIdOf` 只看卡 / 版 / 形态 / 主题）：给同一本书续两次、
+   *   换一个主题就是另一本，这与"同一个主题做不出第二本"那条 409 不冲突。
+   */
+  seriesId?: string
+  /**
    * provider 模式由调用方声明，不许 fallback 出来（providers/types.ts 的原话）。
    * 界面永远传 live；脚本与演示可以传 offline。
    */
@@ -89,6 +99,19 @@ const MAX_TAGS = 8
  *   那是另一种东西（一页绘本的字），它有自己的量级。
  */
 export const MAX_TEXT = 200
+
+/**
+ * 系列号的形状（2026-12-07）。它同时是书号的形状——系列号就是锚点那本书的书号。
+ *
+ * ★ 必须校验，因为它会被拼进路径（`series-store.ts` 的 `biblePathOf`：
+ *   `series/<id>/bible.json`），而 `..` 与斜杠会跑出用户那一片。
+ *   与 `engine/index.ts` 的 `isBookId` 同一个形状，两处各有各的读者：
+ *   那一条守的是 URL 里的书号，这一条守的是请求体。
+ * ★ 上界 64 与 `schemas/series.ts` 的 `seriesBibleCodec` 对齐。两边对不上时，
+ *   一条合法的请求会写出一份**读不回来**的圣经，而症状是"续集永远没有圣经"——
+ *   一句在界面上完全看不出来的坏法。
+ */
+const SERIES_ID_SHAPE = /^[A-Za-z0-9_-]{1,64}$/
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -180,6 +203,14 @@ export function parseCreateBody(raw: unknown): ParseResult<CreateBookBody> {
   const status = BOOK_STATUSES.find((item) => item === statusRaw)
   if (statusRaw && !status) problems.push(`status 只能是 ${BOOK_STATUSES.join(' / ')} 之一`)
 
+  /* 系列号（2026-12-07）。空串 = 独立一本，与"不传"是同一件事——
+     与 `wish` / `voiceId` 那几格同一条写法：传一个空串进去，
+     引擎那边"没填"与"填了个空的"就分不开了 */
+  const seriesId = str(body['seriesId'])
+  if (seriesId && !SERIES_ID_SHAPE.test(seriesId)) {
+    problems.push('seriesId 只能是字母、数字、下划线、连字符（1–64 个）')
+  }
+
   const lookTags = strList(childRaw?.['lookTags'], problems, '外貌标签')
   const interestTags = strList(childRaw?.['interestTags'], problems, '爱好标签')
   /**
@@ -219,6 +250,7 @@ export function parseCreateBody(raw: unknown): ParseResult<CreateBookBody> {
       ...(pages !== undefined ? { pages } : {}),
       ...(voiceId ? { voiceId } : {}),
       ...(status !== undefined ? { status } : {}),
+      ...(seriesId ? { seriesId } : {}),
       ...(mode !== undefined ? { mode } : {}),
     },
   }
