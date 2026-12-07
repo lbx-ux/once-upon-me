@@ -112,6 +112,9 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
         coverUrl={resolved.coverUrl}
         story={resolved.story}
         source={resolved.source}
+        /* 整本音频那一条也要带票：`/api/books/<id>/audiobook` 与 `/api/assets`
+           同一条认人口径（票只对这一本书有效）。见 `ReaderBook` 的 prop 注释 */
+        assetQuery={`share=${encodeURIComponent(token)}`}
       />
     </main>
   )

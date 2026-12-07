@@ -46,8 +46,10 @@
  *     `chk-reader-desk.mjs` 里量染色的四条判据跟着一起删了（不糊弄那一节）。
  *
  * 朗读那一套（含"自动朗读"这一趟）2026-10-17 起搬去 `reader/use-narration.ts`：
- * 两台的类名不同、屏的口径也不同（这边一个跨页 = 两页），但行为必须一样——
- * 侧栏那个阅读偏好说的是"两个阅读器都算"。
+ * 两台的类名不同、屏的口径也不同（这边一个跨页 = 两页），但行为必须一样。
+ * ★ 2026-12-08：设置里那份「阅读偏好」删了（自动朗读只剩阅读器里自己那两个入口），
+ *   这一屏本来就没有朗读钮（样书只录了几段，判据 ① 把控件整条藏掉），所以受影响
+ *   的只有"自动朗读开着"那行小字——它跟着一起没了。
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -56,7 +58,7 @@ import { flipState } from '@/components/book/flip.ts'
 import FullscreenButton from '@/components/reader/FullscreenButton.tsx'
 import { useNarration } from '@/components/reader/use-narration.ts'
 import { useSwipeTurn } from '@/components/reader/use-swipe-turn.ts'
-import { useReaderPaper, useTurnMode } from '@/lib/use-reading-prefs.ts'
+import { useReaderPaper } from '@/lib/use-reading-prefs.ts'
 import { THEMES } from '@/lib/themes.ts'
 
 import { SPREADS_PER_BOOK, PAPER_PAGES_PER_BOOK, type BooklistBook } from './booklist.ts'
@@ -115,8 +117,7 @@ export default function BooklistReader({ book, coverUrl, art, audio }: BooklistR
    * 当前是第几屏（落定的那个），以及怎么翻页。
    */
 
-  const { turnMode } = useTurnMode()
-  /** §桌面那一层铺哪张底图。★ 只在设置里选（不在这屏），所以它照 useTurnMode 的分法读 */
+  /** §桌面那一层铺哪张底图。★ 只在设置里选（不在这屏），所以它照"挂载后读一次"的分法读 */
   const { paper } = useReaderPaper()
   /** 落定后的那一屏：`0` = 封面，`leafCount` = 封底（= 跨页数 + 1） */
   const opening = Math.round(q)
@@ -129,7 +130,6 @@ export default function BooklistReader({ book, coverUrl, art, audio }: BooklistR
     settled,
     // 直接把 `setQTarget` 递进去：它的身份是稳定的（见 `ReaderBook` 里那条注释）
     goTo: setQTarget,
-    mode: turnMode,
   })
   /** 单独取出来：`narration` 每次渲染都是新对象，而 `turn` 的依赖要的是稳定身份 */
   const { takeOver } = narration
@@ -282,15 +282,9 @@ export default function BooklistReader({ book, coverUrl, art, audio }: BooklistR
           : null
 
   /**
-   * 自动朗读开着时多说一句"在哪儿改"。
-   * 与 `/reader` 那条同一个理由：这一屏也没有侧栏，那句话不是多嘴。
-   * 出错那一条优先（`narrationNote === null` 是前提）：那时这一趟已经被停掉了
-   *   （`use-narration.ts` 读到音频读不出来就不往下走）。
+   * 没有朗读控件时那句说明。这里只有"为什么没有"一组：自动朗读那行小字
+   * 2026-12-08 跟着设置里的「阅读偏好」一起删了——这一屏本来就没有能开它的钮。
    */
-  const autoNote =
-    narration.fullyNarrated && turnMode === 'auto' && narrationNote === null
-      ? '自动朗读开着（念完一页自己翻）。想自己翻，到工作台左下角的「设置」里选「我自己翻」。'
-      : null
 
   return (
     <section
@@ -381,8 +375,7 @@ export default function BooklistReader({ book, coverUrl, art, audio }: BooklistR
           type="button"
           /* 两颗翻页钮带明确的修饰类（`--prev` / `--next`），不是靠 `:first-of-type`：
              手机横屏那一档要把它们分别摆进左右两条页边（`booklist-reader.css` §手机横屏），
-             而"第几个孩子"这种写法在朗读钮缺席（没录朗读的书）那天会静悄悄地错位——
-             与 `.reader__meta--origin` 那条注释同一条理由。 */
+             而"第几个孩子"这种写法在朗读钮缺席（没录朗读的书）那天会静悄悄地错位。 */
           className="blr__btn blr__btn--prev"
           onClick={() => turn(-1)}
           disabled={qTarget === 0}
@@ -441,7 +434,6 @@ export default function BooklistReader({ book, coverUrl, art, audio }: BooklistR
         {PAPER_PAGES_PER_BOOK} 页）
       </p>
       {narrationNote && <p className="blr__meta blr__meta--note">{narrationNote}</p>}
-      {autoNote && <p className="blr__meta blr__meta--note">{autoNote}</p>}
     </section>
   )
 }

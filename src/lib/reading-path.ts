@@ -32,8 +32,8 @@
  * 会话里生效。不许因为一个记忆读不出来就让阅读这件事本身出问题。
  */
 
-/** 存储键的前缀。★ 与 `xiaozhujue.reading.v1`（记录）、`xiaozhujue.reader.turn`（偏好）
- *  同一个名字空间——它是这一族的第四样东西，不是新开的一族
+/** 存储键的前缀。★ 与 `xiaozhujue.reading.v1`（记录）、`xiaozhujue.reader.turn`（偏好，
+ *  2026-12-08 起已无人读）同一个名字空间——它是这一族的第四样东西，不是新开的一族
  */
 export const READING_PATH_PREFIX = 'xiaozhujue.reader.path.'
 

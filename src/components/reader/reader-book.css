@@ -311,7 +311,13 @@
   height: 44px;
   border: 1px solid var(--dot);
   border-radius: 50%;
-  background: var(--surface);
+  /* 2026-12-08 第三轮：用户先要"暗一些"，再指着浮层与这颗钮问"这个背景色
+     不是白色的吗，怎么成橙色的了"——中间那一版用的是 `--card-paper`（暖相纸，
+     色相 36°），白是白了，但在这一屏偏冷的底图上读成橙色。暖色在这个站里是
+     物件的颜色（相纸、木架），控件不是物件，是光。换回 `--paper`（#f4f8f9，
+     全站页面那一支冷白）：比纯白低一档、偏冷，四支墨色全过线（16.69 / 15.98 /
+     4.99 / 4.84，`check:scrim` 的"纯 --paper"那一段量的是同一颗）。 */
+  background: var(--paper);
   color: var(--ink);
   font-size: 20px;
   line-height: 1;
@@ -358,7 +364,9 @@
   padding: 8px 14px;
   border: 1px solid var(--dot);
   border-radius: 999px;
-  background: var(--surface);
+  /* 与 `.reader__btn` 同一个面（2026-12-08 第三轮一起换成 `--paper`）：
+     这一排控件是同一件东西，换面也一起换 */
+  background: var(--paper);
   color: var(--ink);
   font: inherit;
   font-size: 14px;
@@ -382,6 +390,264 @@
 .reader__audio:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* 「整本朗读」那一颗钮与它的浮层（2026-12-08）
+ *
+ * 之前这里是书下面一条常驻的横条（播放 / 倍速 / 定时 / 下载四件并排）。
+ * 用户看了一眼说"这些东西不应该放到下面，要不然乱乱的，就放到右上角吧，
+ * 外面再弄一个统一的按钮"。于是四件收进右上角一颗 44px 的耳机圆钮后面的浮层：
+ *   关上时页面上只多这一颗钮；按下才展开，再按一下、按 Esc、点浮层外面都收起。
+ *
+ * 形状沿用 `.reader__btn` 那一支笔（圆、`--dot` 描边、`--paper` 底、44×44）：
+ *   它与翻页、全屏是同一排 44px 的控件，不该长得不一样。
+ * 浮层用 `--card-shadow`：它张开时会盖住书的一角，得有一条"这是浮层"的边。
+ * 这一条没有过渡，所以 `prefers-reduced-motion` 那边没有要撤的东西。
+ */
+.reader__listen-wrap {
+  /* 文档流里的一行，贴在 `.reader` 顶上、靠右。这一行 44 + 下边距 8
+     把舞台往下推，钮因此永远不压在书上 —— 640 宽以下舞台是 92vw、
+     两侧只剩十几像素，贴着书边放一定会压（2026-12-08 判据 2 量的就是这一条）。 */
+  position: relative;
+  z-index: 2;
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 8px 8px;
+}
+
+.reader__listen-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--dot);
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--ink);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.reader__listen-toggle svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* 正在念 / 浮层开着：用强调色描边，不换底色（与 `.reader__audio[aria-pressed='true']`
+   同一条；两种状态同一个记号，因为它们说的都是"这一颗现在有事"） */
+.reader__listen-toggle[data-playing='true'],
+.reader__listen-toggle[aria-expanded='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.reader__listen-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* 浮层：贴着那颗钮的下沿，右边缘与钮对齐。宽度封顶 `100vw - 24px` ——
+   390 宽的屏幕上是 320，两边各留 12。`[hidden]` 那条要点名写：
+   作者样式里的 `display` 会盖过 UA 的 `[hidden] { display: none }`。 */
+.reader__listen {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(320px, calc(100vw - 24px));
+  /* 四件加两条链接在 390 高的横屏上摞出来比屏幕还高（实测 314–324）。
+     封顶到"钮下面到视口底"那一段，多的自己滚 —— 让它落到屏幕外的话，
+     最后那条下载链接就点不到了。`100dvh` 不用 `100vh`：手机地址栏收起时
+     两者差一条地址栏的高度。 */
+  max-height: calc(100dvh - 140px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--dot);
+  border-radius: 16px;
+  /* 2026-12-08 第三轮：用户先要"白色背景再暗一些"，第一版挑了 `--card-paper`；
+     第二天他指着浮层问"这个背景色不是白色的吗，怎么成橙色的了"——暖相纸（色相 36°）
+     压在这一屏偏冷的底图上就是一块橙。控件是光不是物件，换回 `--paper`
+     （#f4f8f9，全站页面那一支冷白）。四支墨色在它上面全过线：--ink 16.69 ·
+     --ink-soft 15.98 · --ink-muted 4.99 · --accent 4.84（`check:scrim` 的
+     "纯 --paper"那一段量的是同一颗）。里面的行/触发器改用 `--surface`（白），
+     比浮层亮一档——层级仍是"纸 < 面"，与上一版同一条。 */
+  background: var(--paper);
+  box-shadow: var(--card-shadow);
+  font-size: 13px;
+}
+
+.reader__listen[hidden] {
+  display: none;
+}
+
+.reader__listen-now {
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+/* 自绘下拉（2026-12-08）。两列网格：左列标签、右列触发器；展开时选项列
+   跨满两列落到下一行。★ 它在**文档流里**（不是绝对定位）：浮层自己有
+   `overflow-y: auto`，绝对定位的下拉会被裁掉一半——展开时把下面的行往下推，
+   浮层不够高时自己滚。
+   形状仍是"与 `.reader__audio` 同一支笔"：描边、圆角、纸底。触发器比浮层
+   亮一档（`--surface`，浮层是 `--paper`）——卡片里的控件比卡片浅，这是同一套层级。
+   第三轮之前这一格是 `--page-paper`（暖书页纸），与浮层一起被用户读成橙色，
+   一并换成白。 */
+.reader__lisel {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.reader__lisel-label {
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.reader__lisel-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 96px;
+  padding: 6px 10px 6px 14px;
+  border: 1px solid var(--dot);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.reader__lisel-btn svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--ink-muted);
+  transition: transform 120ms ease;
+}
+
+.reader__lisel-btn[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.reader__lisel-btn:focus-visible,
+.reader__lisel-opt:focus-visible,
+.reader__listen-dl:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 选项列：跨满两列，底色 `--surface`（白）——它是浮在浮层上的弹层，
+   比浮层亮一档才读得出"这是刚弹出来的"（层级：纸 < 卡 < 面） */
+.reader__lisel-list {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--dot);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--card-shadow);
+}
+
+.reader__lisel-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.reader__lisel-opt + .reader__lisel-opt {
+  margin-top: 2px;
+}
+
+/* 选中的那一行：底色浅一档 + 右边一枚强调色勾（勾是装饰，读屏靠 `aria-selected`） */
+.reader__lisel-opt[aria-selected='true'] {
+  background: var(--surface-soft);
+}
+
+.reader__lisel-tick {
+  color: var(--accent);
+  font-size: 12px;
+}
+
+/* 浮层里它是整行宽的主按钮 */
+.reader__listen-play {
+  width: 100%;
+}
+
+/* 下载那一行：一块，不是一行字（2026-12-08 第二轮）。
+   原先它是两行强调色文字（"⬇ 借小木凳"），用户圈着它们说"这两个美化一下"——
+   正文的样子读不出"能按"。现在照 `.reader__lisel-btn` 那一支笔：`--surface`
+   底、`--dot` 描边、12px 圆角；左端一枚下载图标（`--accent`），右端一个 mp3。
+   底从 `--page-paper` 换成 `--surface` 是第三轮跟着浮层一起改的（暖书页纸
+   在冷浮层上会读出橙色）；悬停因此从"变白"改成 `--surface-soft`（压在白上
+   是浅灰），描边转橙——两个信号都还在。
+   ★ 名字那段 `min-width: 0` + 省略号：共读版两支的名字是选项的 label、长度由书决定，
+     不截的话会把右端那个 mp3 挤出浮层。 */
+.reader__listen-dl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--dot);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
+}
+
+.reader__listen-dl:hover {
+  border-color: var(--accent-a4);
+  background: var(--surface-soft);
+}
+
+.reader__listen-dl-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+}
+
+.reader__listen-dl-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reader__listen-dl-kind {
+  margin-left: auto;
+  color: var(--ink-muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+/* 拼不成时的那一句（还有段落没录）。墨上一档：它是需要被读到的话，
+   与 `.reader__meta--note` 同一条 */
+.reader__listen-note {
+  color: var(--ink);
+  font-size: 12px;
 }
 
 /* "这本书为什么没有朗读"那句。比书号那行更醒目一点：它是需要被读到的话。
@@ -636,6 +902,16 @@
   .reader__btn {
     transition: none;
   }
+
+  /* 自绘下拉那颗折角箭头：展开时照旧翻 180°（那是静止终态），只是不做过渡 */
+  .reader__lisel-btn svg {
+    transition: none;
+  }
+
+  /* 下载那一行 hover 时的底色与描边：直接给终态，不做那 120ms */
+  .reader__listen-dl {
+    transition: none;
+  }
 }
 
 /* 竖屏手机：舞台照旧是 3:2 —— 它现在就是一张页图的形状（一页 = 一个跨页），
@@ -680,6 +956,18 @@
   .book-choice__voice {
     min-height: 44px;
     padding: 8px 18px;
+  }
+
+  /* 「只听」播放条：下拉触发器、选项行与下载链接也按 44px 触控目标补高
+     （与 `.reader__audio` 同一条）。播放那颗本来就是 `.reader__audio`，不必再写 */
+  .reader__lisel-btn,
+  .reader__lisel-opt,
+  .reader__listen-dl {
+    min-height: 44px;
+  }
+
+  .reader__lisel-btn {
+    padding: 8px 14px;
   }
 }
 
@@ -848,6 +1136,49 @@
     text-align: center;
   }
 
+  /* 「整本朗读」那一颗：横屏这一档落在右页边的顶上（页面右上角），
+     浮层从它下面张开、盖住书的一角——按需弹出；关着时页边里只有一颗 44px 的钮。
+     2026-12-08 之前四件是常驻在左页边里的（"两头放"那一套连同它的 `:has` 分档
+     一起删了，推导留在 git 里 `reader-book.css` 那一版与 `.scratch/audiobook-listen-bar`）。
+     ★ 从 56px 起：让开右上那颗全屏钮（`fullscreen-button.css` §手机横屏，y 6–50），
+       两颗圆钮上下排；不让的话它们叠在一起。`--safe-t` 是刘海。
+     ★ 右边距 4px，不是 8：640×360 的右页边只有 51.5px，8px 的边距让 44px 的钮
+       左沿落到 x 588、而书右沿在 588.5——0.5px 压进书里（判据 2 量的是相交面积，
+       不是"看着差不多"）。4px 与全屏钮的 3.75 对齐，两颗钮右边基本一条线。
+     ★ 用 `position: absolute` 而不是网格项：这一格的宽是 `1fr` 算出来的（131 / 51.5），
+       做题的人手里没有那个数；写成网格项还要背 `min-width: 0` 才不去参与轨道的
+       min 尺寸（同一族的账见下面 §手机横屏 里朗读药丸那一条）。 */
+  .reader__listen-wrap {
+    position: absolute;
+    top: calc(56px + var(--safe-t));
+    right: calc(4px + var(--safe-r));
+    z-index: 2;
+    margin: 0;
+  }
+
+  /* 浮层里那颗播放钮带着 `.reader__audio`，会吃到上面那条 `margin-top: 8px`
+     与 `white-space: normal`（`grid-area` 对它无效，因为它的父级不是网格）。
+     摆回浮层自己的节奏：贴顶、单行；上下留白由 `gap` 给。 */
+  .reader__listen .reader__listen-play {
+    margin-top: 0;
+    white-space: nowrap;
+  }
+
+  /* 横屏的垂直余地只有 390 - 116 = 274：封到这一段，多的自己滚，
+     最后那条下载链接不许落到屏幕外。 */
+  .reader__listen {
+    max-height: calc(100dvh - 116px);
+  }
+
+  /* 浮层里的下拉与下载链接也按手指算（与 §竖屏手机 那条是同一件事）：
+     844 宽从 `max-width: 640px` 的门外面走过去，所以这一档要再写一遍。
+     量到的 33 / 31.5 高都不到 44。 */
+  .reader__lisel-btn,
+  .reader__lisel-opt,
+  .reader__listen-dl {
+    min-height: 44px;
+  }
+
   /* 进度条贴底、不占高度：它是 `aria-hidden` 的一条 2px 装饰线，而这一档
      每一像素的高都是书在用（摆在文档流里要吃掉 4px = 1%）。
      `bottom: var(--safe-b)` 不是 `0`：`.reader` 的 `position: relative` 本来就
@@ -890,24 +1221,6 @@
     grid-column: 1 / -1;
     margin-top: 3px;
     font-size: 11px;
-  }
-
-  /* 出处行（书号 · 这一轮生成的 / 预生成演示书）= 排障用，横屏不占地方。
-     是 `sr-only` 那份写法而不是 `display: none`：读屏仍然读得到它。
-     选择器用明确的修饰类（`--origin`）不是 `:not(--note)`：
-       "第几个孩子"这种写法在加第三个变体那天会静悄悄地变味。 */
-  .reader__meta--origin {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    /* 与 `app-shell.css` / Tailwind 的 `sr-only` 同一份写法（不用 `display: none`：
-       那会把这块从辅助技术里一起摘掉） */
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
   }
 
   /* 选择点：横屏这一档要重排 + 抬高，两条都是量出来的

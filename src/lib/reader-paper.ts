@@ -18,6 +18,8 @@
  * 2. 它只活在这台设备的这个浏览器里（`localStorage`），与阅读记录、翻页偏好
  *    同一性质：换机器、清缓存就回到默认。★ 与 `xiaozhujue.reader.turn` 分开两个键：
  *    一个是"怎么翻"，一个是"底长什么样"，寿命与清空时机都不一样。
+ *    （那个键 2026-12-08 起不再被读：设置里的「阅读偏好」删了，翻页自动朗读只剩
+ *    阅读器里那两颗钮。分开两个键的理由当时成立，现在这一半归零也不合并。）
  *
  * 3. 纯的一层与碰盘的一层分开：解析是纯函数、可测（`reader-paper.test.ts`）；
  *    只有 `load/save` 碰 `localStorage`，两边都接住异常。
@@ -33,7 +35,8 @@
  *   最轻的一张（与页面底 `--bg` 差得最少的一档），选它等于把既有观感改到最小。
  */
 
-/** 存储键。★ 与 `xiaozhujue.reading.v1`（阅读记录）、`xiaozhujue.reader.turn`（翻页）分开 */
+/** 存储键。★ 与 `xiaozhujue.reading.v1`（阅读记录）、`xiaozhujue.reader.turn`（翻页，
+ *  2026-12-08 起已无人读）分开 */
 export const READER_PAPER_KEY = 'xiaozhujue.reader.paper'
 
 /** 一档底图。`url` 为 `null` 就是"不铺底图"，即纯 `--bg` */

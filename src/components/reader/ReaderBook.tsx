@@ -49,25 +49,27 @@
  * 而 `flip.ts` 的几何、面表、叶数、挂图窗口、朗读那一套一个字都没改：它们本来就是"一屏一页"
  * 的机器，共读版换掉的只是"喂给它哪些页"。
  *
- * 朗读（2026-10-17 起由 `use-narration.ts` 提供，两条路）：我自己翻（默认）是点一下念当前
- * 这一页、念完就停；自动朗读是按一次，从这一屏往后一页页自己念、念完自己翻，人一翻页它就
- * 停下（"翻页就停"那条规矩没变，只是多了一种走法）。两个答案来自侧栏 设置 · 阅读偏好
- * （`lib/reading-prefs.ts`），而这一屏没有侧栏（`(studio)` 路由组的 layout 文件头写了为什么），
- * 所以底下那行小字要说清"在哪儿改"。
+ * 朗读（2026-10-17 起由 `use-narration.ts` 提供，两个入口）：底栏那颗只管当前这一页，
+ * 点一下念、念完就停；右上角耳机浮层里那颗是自动朗读——按一次，从这一屏往后一页页
+ * 自己念、念完自己翻，人一翻页它就停下（"翻页就停"那条规矩没变，只是多了一种走法）。
+ * ★ 2026-12-08 之前"从哪儿起念"是设置里「阅读偏好」二选一的；用户把那一节删了，
+ *   要的是阅读器里自己有两个入口——一个管这一页、一个管整本。于是两个都在这一屏上，
+ *   设置弹窗里那两节连同 `lib/reading-prefs.ts` 一起没了。
  *
- * 2026-10-20：两种形态各读各的那条偏好（`useTurnMode` / `useSharedTurnMode`），而自动朗读在
- * 共读版上多一段路——走到还拦着路的选择点就停下来，把提问与两个选项念给孩子听，选完那一支
- * 接着念（规则整段在 `use-narration.ts` 的文件头）。要停的那一屏由 `stopAt` 告诉 hook，
- * 而它唯一的来源是 `blocked`（`reader-model.ts` 的 `maxLeafOf` 用的是同一个判断），
+ * 2026-10-20：自动朗读在共读版上多一段路——走到还拦着路的选择点就停下来，把提问与
+ * 两个选项念给孩子听，选完那一支接着念（规则整段在 `use-narration.ts` 的文件头）。
+ * 要停的那一屏由 `stopAt` 告诉 hook，而它唯一的来源是 `blocked`（`reader-model.ts`
+ * 的 `maxLeafOf` 用的是同一个判断），
  * 所以"能按 › 翻过去"与"这一趟会停在哪儿"永远是同一件事的两个说法。
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flipState } from '@/components/book/flip.ts'
+import { audiobookPlan } from '@/lib/audiobook.ts'
 import { loadPick, savePick } from '@/lib/reading-path.ts'
 import { speechFailureText, spokenPickOf, type SpeechFailure } from '@/lib/speech.ts'
 import { useReadingLog } from '@/lib/use-reading-log.ts'
-import { useReaderPaper, useSharedTurnMode, useTurnMode } from '@/lib/use-reading-prefs.ts'
+import { useReaderPaper } from '@/lib/use-reading-prefs.ts'
 import { useSpeechInput } from '@/lib/use-speech.ts'
 import {
   choiceClipsOf,
@@ -104,9 +106,22 @@ export type ReaderBookProps = {
    */
   story: ResolvedStory
   source: 'runtime' | 'demo'
+  /**
+   * 拼到运行期资产地址后面的查询串（不带 `?`）。分享页传 `share=<票>`——
+   * 整本音频那一条是浏览器匿名取的，与图、朗读走同一条认人口径。
+   * 缺省 = 不拼（自己的书只有会话那一层）。
+   */
+  assetQuery?: string
 }
 
-export default function ReaderBook({ bookId, title, coverUrl, story, source }: ReaderBookProps) {
+export default function ReaderBook({
+  bookId,
+  title,
+  coverUrl,
+  story,
+  source,
+  assetQuery,
+}: ReaderBookProps) {
   /**
    * 页模型（面表、叶数、opening、页码）全在 `reader-model.ts` 里，这个组件只负责画。
    * 抽出去的理由写在那个文件头：那次返工错的不是几何，是"每一面装什么"，
@@ -116,7 +131,7 @@ export default function ReaderBook({ bookId, title, coverUrl, story, source }: R
    * `pick` 是"孩子选了哪一支"。★ 它落盘（工单 07）：同一本书第二天再翻开，
    * 上次选的那一支还在——按下态还在，往下翻走的也是那一支。
    * 落的是这一个值（不是整条路径：路径由树推得出来，存两份就是两个真相），
-   * 家是 `lib/reading-path.ts`（`localStorage`，与阅读记录、阅读偏好同一族）。
+   * 家是 `lib/reading-path.ts`（`localStorage`，与阅读记录同一族）。
    * 独读版没有选择点，`pick` 永远是 null，下面那一路就是恒等式。
    *
    * ★ 初值一律 null，挂载之后才读盘。这一条是必须的：服务端渲染那一趟
@@ -144,14 +159,6 @@ export default function ReaderBook({ bookId, title, coverUrl, story, source }: R
    * 这一层只提供两样它算不出来的东西：当前是第几屏（落定的那个），以及怎么翻页。
    */
 
-  const { turnMode } = useTurnMode()
-  /**
-   * 共读版那一档（2026-10-20）。★ 两档各读各的键：独读版是睡前自己听、
-   * 共读版是白天陪玩（中间还要孩子选一支），一条偏好顺手改掉另一档不是我们要的。
-   * 所以这里按 `story.form` 二选一，喂给朗读那一套的是挑好的那一个。
-   */
-  const { turnMode: sharedTurnMode } = useSharedTurnMode()
-  const mode = story.form === 'shared' ? sharedTurnMode : turnMode
   /** §桌面那一层铺哪张底图。与书单那台同一个偏好（两台是同一张桌子） */
   const { paper } = useReaderPaper()
   /**
@@ -216,9 +223,10 @@ export default function ReaderBook({ bookId, title, coverUrl, story, source }: R
     // 直接把 `setQTarget` 递进去：它的身份是稳定的，而这条链会拿它当依赖。
     //   包一层匿名函数也能跑，但那个函数每次渲染都是新的，链就会每次渲染都重跑
     goTo: setQTarget,
-    mode,
     choiceClips,
     stopAt,
+    // 锁屏 / 耳机线控那层媒体面板上的书名（只有「只听」这一条最需要它）
+    mediaTitle: title,
   })
   // `takeOver` 单独取出来：它自己是稳定的（`useCallback` 包着），而 `narration`
   //   这个对象每次渲染都是新的——`turn` 依赖前者才不会每次渲染都换身份
@@ -455,22 +463,115 @@ export default function ReaderBook({ bookId, title, coverUrl, story, source }: R
           : null
 
   /**
-   * 自动朗读开着时多说一句"在哪儿改"。
-   * 这一屏没有侧栏（`(studio)` 路由组之外），所以这句话不是多嘴：
-   *   不说的话，一个人只会觉得"这书怎么自己在翻"，而找不到关掉它的地方。
+   * 「只听」播放条（2026-10-30）。
+   *
+   * 这不是第二条播放链：那颗钮开的就是上面那条 `autoOn`（理由在
+   * `use-narration.ts` 文件头）。这里只多算三样它算不出来的东西：
+   * 正在念第几页、这一本书怎么下载、以及哪种情况下连下载都不该给。
+   *
+   * 下载链接由 `audiobookPlan` 决定，不由界面自己猜：
+   * · 共读版没选过 → **两个**链接，一支一个（不替孩子选）；
+   * · 选过 / 独读版 → 一个链接，文件名里带那一支的名字（服务端给 `Content-Disposition`）；
+   * · 这一支还有段落没录 → 不给链接，说清还差几段——拼出来会是一段静默，
+   *   听起来像文件坏了，而"哪一页缺"这句话就没人说得出来了。
+   */
+  const audiobook = useMemo(
+    () => audiobookPlan(story, story.form === 'shared' ? pick : null),
+    [story, pick],
+  )
+
+  const downloads = useMemo(() => {
+    // 判据 ① 没过的书整条播放条都不出现（见下面 JSX 外那圈条件），这里再挡一次
+    if (!narration.fullyNarrated) return []
+    const base = `/api/books/${encodeURIComponent(bookId)}/audiobook`
+    const hrefOf = (branch?: 'a' | 'b'): string => {
+      const params = new URLSearchParams(assetQuery ?? '')
+      if (branch) params.set('pick', branch)
+      const qs = params.toString()
+      return qs ? `${base}?${qs}` : base
+    }
+    if (audiobook.kind === 'ready') {
+      return [
+        {
+          href: hrefOf(story.form === 'shared' ? (pick ?? undefined) : undefined),
+          label: audiobook.branch ? `整本 · ${audiobook.branch}` : '整本',
+        },
+      ]
+    }
+    if (audiobook.kind === 'need-pick') {
+      return [
+        { href: hrefOf('a'), label: audiobook.options[0] },
+        { href: hrefOf('b'), label: audiobook.options[1] },
+      ]
+    }
+    return []
+  }, [audiobook, assetQuery, bookId, narration.fullyNarrated, pick, story.form])
+
+  /** 播放条上那行小字：在念第几页 / 停在选择点。★ 屏序号换回印刷页号，与 `failedPageNo` 同一条 */
+  const listenNow =
+    narration.chainOn && narration.awaitingPick
+      ? '停在选择点上，选完接着念'
+      : narration.chainOn && narration.speaking !== null
+        ? `正在念第 ${pages[narration.speaking - 1]?.pageNo ?? narration.speaking} 页`
+        : null
+
+  /** 整本拼不成时的那一句（与上面 `downloads` 同一件事实的另一种说法） */
+  const listenNote =
+    narration.fullyNarrated && audiobook.kind === 'missing'
+      ? `整本音频还差 ${audiobook.missing.length} 段朗读，拼起来会是一段静默`
+      : null
+
+  /**
+   * 「整本朗读」那一格的开关（2026-12-08）。
+   *
+   * 2026-12-08 之前它是书下面一条常驻的横条（播放 / 倍速 / 定时 / 下载四件并排），
+   * 用户看了一眼说"这些东西不应该放到下面，要不然乱乱的，就放到右上角吧，
+   * 外面再弄一个统一的按钮"。于是四件收进一颗耳机钮后面的浮层：
+   *   关上时页面上只多一颗 44px 的圆钮；按下才展开，再按一下、按 Esc、
+   *   或者点面板外面都收起。
+   * 只加"开 / 关"这一层状态，四件控件本身与 `use-narration.ts` 一个字没动 ——
+   *   它们仍然写在那一条 `autoOn` 链上，这里没有第二条播放链（文件头那条铁律）。
+   */
+  const [listenOpen, setListenOpen] = useState(false)
+  const listenWrapRef = useRef<HTMLDivElement>(null)
+  const listenToggleRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!listenOpen) return
+    const onKey = (event: KeyboardEvent): void => {
+      // 里面的自绘下拉先接住 Esc（它 `preventDefault` 了）：一次 Esc 只收一层
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      setListenOpen(false)
+      listenToggleRef.current?.focus()
+    }
+    const onDown = (event: PointerEvent): void => {
+      const wrap = listenWrapRef.current
+      if (wrap && event.target instanceof Node && !wrap.contains(event.target)) {
+        setListenOpen(false)
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('pointerdown', onDown)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('pointerdown', onDown)
+    }
+  }, [listenOpen])
+
+  /**
+   * 自动朗读开着时多说一句"怎么停"。
+   * 这一屏没有侧栏（`(studio)` 路由组之外）——但 2026-12-08 起偏好那一层已经删了：
+   *   能停它的两颗钮都在这一屏上（底栏那颗与浮层里那颗，都读作「■ 停止」），
+   *   所以这句只说"按一下就停"，不再指路去设置。
    * 出错那一条优先（`narrationNote === null` 是前提）：那时"自动朗读开着"
    *   已经不成立了——上面那条链读到音频读不出来就把这一趟停掉了。
    * 2026-10-20 加了一档：停在选择点上时改说为什么没声了。那一刻这一趟确实
    *   开着（钮还是「■ 停止」），可书不再往下走——不说明白，家长会以为它卡住了。
-   *   （"在哪儿改"那句这时可以不提：钮就在下面，按一下就停。）
-   * 判据用的是 `mode`（这一本书按形态挑好的那一个），不是 `turnMode`：共读版
-   *   读的是另一个键，写成 `turnMode` 的话共读版选了自动朗读也不会有这行小字。
    */
   const autoNote =
-    narration.fullyNarrated && mode === 'auto' && narrationNote === null
+    narration.chainOn && narrationNote === null
       ? narration.awaitingPick
-        ? '自动朗读停在选择点上：选完一支，剩下的接着念。'
-        : '自动朗读开着（念完一页自己翻）。想自己翻，到工作台左下角的「设置」里选「我自己翻」。'
+        ? '停在选择点上：选完一支，剩下的接着念。'
+        : '自动朗读开着（念完一页自己翻）。按「■ 停止」就停。'
       : null
 
   return (
@@ -500,6 +601,135 @@ export default function ReaderBook({ bookId, title, coverUrl, story, source }: R
         }
         aria-hidden="true"
       />
+
+      {/* ── 「整本朗读」那一颗（2026-12-08）─────────────────────────────────
+          一颗耳机圆钮，按下展开浮层；浮层里是自动朗读 / 停、正在念第几页、倍速、
+          睡眠定时与整本 mp3 下载。它**不是第二条播放链**：那颗钮开的是
+          `use-narration.ts` 里的 `autoOn`，倍速与定时都写在这一个 `<audio>` 上。
+          ★ 2026-12-08：自动朗读只剩这一个入口（设置里「阅读偏好」那两节删了）——
+            从前它靠偏好决定底栏那颗钮"管一页还是管整本"，现在分工写死了：
+            底栏管这一页，这里管整本。
+
+          三条判断：
+          1. 判据 ① 照旧：这本书有一屏没录，整颗钮都不出现。只对几页能响的
+             播放条，证的是这一页想证的反面。
+          2. 共读版没选过时给**两个**下载链接（一支一个），不替孩子选；
+             选过之后只剩这一支那一个。
+          3. 它放在 `.reader__stage` 之外（与朗读钮同一条理由：舞台的键要与
+             控件的键互不干扰），而且**默认收着**：2026-12-08 之前它是书下面
+             一条常驻横条，用户说"乱乱的"，改成右上角一颗钮 + 浮层。
+          ★ 浮层是 `position: absolute`、`z-index` 在内容之上：它张开时会盖住
+            书的一角，这是"按需弹出"的正常样子（不是常驻控件，判据 2 量的是
+            关着的那一面）。所以 DOM 顺序照样在舞台之前 —— Tab 从这颗钮进去。 */}
+      {narration.fullyNarrated && (
+        <div className="reader__listen-wrap" ref={listenWrapRef}>
+          <button
+            type="button"
+            ref={listenToggleRef}
+            className="reader__listen-toggle"
+            onClick={() => setListenOpen((open) => !open)}
+            aria-expanded={listenOpen}
+            aria-controls="reader-listen-panel"
+            aria-label="整本朗读与下载"
+            data-playing={narration.chainOn ? 'true' : 'false'}
+          >
+            {/* 耳机：这一屏的图标都是内联 SVG（照 `FullscreenButton` 那条约定，
+                不引图标库）。意思由 `aria-label` 说全。 */}
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M3.5 11.5v-1a6.5 6.5 0 0 1 13 0v1" />
+              <rect x="2.8" y="10" width="4" height="6.4" rx="2" />
+              <rect x="13.2" y="10" width="4" height="6.4" rx="2" />
+            </svg>
+          </button>
+          <div
+            className="reader__listen"
+            id="reader-listen-panel"
+            role="group"
+            aria-label="整本朗读"
+            hidden={!listenOpen}
+          >
+            <button
+              type="button"
+              className="reader__audio reader__listen-play"
+              onClick={narration.playAll}
+              aria-pressed={narration.chainOn}
+              data-testid="reader-listen"
+              aria-label={
+                narration.chainOn
+                  ? '停止自动朗读'
+                  : opening >= 1 && opening <= pages.length
+                    ? '从这一页开始自动朗读'
+                    : '从第一页开始自动朗读'
+              }
+            >
+              {narration.chainOn ? '■ 停止' : '▶ 自动朗读'}
+            </button>
+            {listenNow && (
+              <span className="reader__listen-now" aria-live="polite">
+                {listenNow}
+              </span>
+            )}
+            {/* 两颗自绘下拉（2026-12-08）。原生 `<select>` 的弹层由操作系统画
+                （Windows 上是蓝底白字那一套），与本页的纸感对不上——用户指着
+                它说"这个下拉框美化一些"。 */}
+            <ListenSelect
+              label="倍速"
+              value={String(narration.rate)}
+              options={RATE_OPTIONS}
+              onChange={(next) => narration.setRate(Number(next))}
+            />
+            <ListenSelect
+              label="定时"
+              value={narration.sleepMinutes === null ? '' : String(narration.sleepMinutes)}
+              options={SLEEP_OPTIONS}
+              onChange={(next) => narration.setSleepMinutes(next === '' ? null : Number(next))}
+            />
+            {downloads.map((item) => (
+              /* `download` 只是给浏览器一个提示，真正的文件名由服务端的
+                 `Content-Disposition` 给（书名 + 那一支的名字）。
+                 2026-12-08 第二轮：原先它是两行强调色文字（"⬇ 借小木凳"），
+                 用户圈着它们说"这两个美化一下"——那时它长得像两行正文，
+                 看不出是能按的。现在是一行一块：下载图标 + 名字 + 右端 mp3。
+                 ★ 图标是内联 SVG、不在文字里（照 `FullscreenButton` 那条约定）：
+                   一个"⬇"字在两种字体下是两种宽度，而且读屏会把它念出来。 */
+              <a
+                key={item.href}
+                className="reader__listen-dl"
+                href={item.href}
+                download
+                aria-label={`下载${item.label}（mp3）`}
+              >
+                <svg
+                  className="reader__listen-dl-icon"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M10 3v9" />
+                  <path d="M6.3 8.6 10 12.3l3.7-3.7" />
+                  <path d="M4 15.5h12" />
+                </svg>
+                <span className="reader__listen-dl-name">{item.label}</span>
+                <span className="reader__listen-dl-kind" aria-hidden="true">
+                  mp3
+                </span>
+              </a>
+            ))}
+            {listenNote && <span className="reader__listen-note">{listenNote}</span>}
+          </div>
+        </div>
+      )}
 
       {/* ── 舞台 + 选择点 ────────────────────────────────────────────────────
           这两个共用一层定位盒，理由只有一条：**选择点要浮在书上、但不能进舞台**。
@@ -594,8 +824,7 @@ export default function ReaderBook({ bookId, title, coverUrl, story, source }: R
           type="button"
           /* 两颗翻页钮带明确的修饰类（`--prev` / `--next`），不是靠 `:first-of-type`：
              手机横屏那一档要把它们分别摆进左右两条页边（`reader-book.css` §手机横屏），
-             而"第几个孩子"这种写法在朗读钮缺席（这一本没录朗读）那天会静悄悄地错位——
-             与 `.reader__meta--origin` 那条注释同一条理由。 */
+             而"第几个孩子"这种写法在朗读钮缺席（这一本没录朗读）那天会静悄悄地错位。 */
           className="reader__btn reader__btn--prev"
           onClick={() => turn(-1)}
           disabled={qTarget === 0}
@@ -659,17 +888,216 @@ export default function ReaderBook({ bookId, title, coverUrl, story, source }: R
         onError={narration.onError}
       />
 
-      {/* 书号留在页面上：演示与排障都要能一眼说出"这是哪一本"。
-          ★ 手机横屏那一档把它收进 `sr-only`（`reader-book.css` §手机横屏）：
-            那是**排障用**的一行，而横屏下每一像素的高度都是书在用。
-            下面那两句 `--note` 不动 —— 它们是**有实义**的说明（朗读怎么了、
-            自动朗读开着），该占的地方照占。 */}
-      <p className="reader__meta reader__meta--origin">
-        {bookId} · {source === 'demo' ? '预生成演示书（不需要网络）' : '这一轮生成的'}
-      </p>
+      {/* 说明行。2026-12-08 删掉了原先进来那行「书号 · 这一轮生成的 / 预生成演示书」：
+          用户指着它说"这一轮生成的就不要写了，删除吧"——它是排障用的一行，
+          而排障已经从别处拿得到书号（标签页标题、URL、书架）。下面这两句留着：
+          它们是**有实义**的说明（朗读怎么了、自动朗读开着），该占的地方照占。 */}
       {narrationNote && <p className="reader__meta reader__meta--note">{narrationNote}</p>}
       {autoNote && <p className="reader__meta reader__meta--note">{autoNote}</p>}
     </section>
+  )
+}
+
+/* 「只听」浮层里的两个自绘下拉（2026-12-08） */
+
+type ListenOption = { value: string; label: string }
+
+const RATE_OPTIONS: ListenOption[] = [
+  { value: '0.8', label: '0.8×' },
+  { value: '1', label: '1×' },
+  { value: '1.2', label: '1.2×' },
+  { value: '1.5', label: '1.5×' },
+]
+
+const SLEEP_OPTIONS: ListenOption[] = [
+  { value: '', label: '不定时' },
+  { value: '15', label: '15 分钟' },
+  { value: '30', label: '30 分钟' },
+  { value: '60', label: '60 分钟' },
+]
+
+type ListenSelectProps = {
+  /** 这一格是什么（"倍速" / "定时"）。可见，也是读屏念的名字 */
+  label: string
+  value: string
+  options: readonly ListenOption[]
+  onChange: (value: string) => void
+}
+
+/**
+ * 自绘下拉：一颗药丸触发器 + 一个 `role="listbox"` 的选项列。
+ *
+ * 为什么不用原生 `<select>`：弹层由操作系统画（Windows 上是蓝底白字那一套），
+ *   与本页的纸感对不上——用户 2026-12-08 指着它说"这个下拉框美化一些"。
+ * 为什么选项列**在文档流里**而不是绝对定位：浮层自己有 `overflow-y: auto`，
+ *   绝对定位的下拉会被它裁掉一半；展开时把下面的行往下推，浮层不够高时自己滚。
+ *
+ * 键盘：触发器上 ↓/↑ 打开；选项上 ↓/↑/Home/End 走焦点，Enter/空格选中，
+ *   Esc 收起。★ Esc 要 `stopPropagation`：不拦的话 `ReaderBook` 挂在 document
+ *   上的那条 Esc 会把整个浮层一起关掉，人要重开一次才回到这一格。
+ */
+function ListenSelect({ label, value, options, onChange }: ListenSelectProps) {
+  const [open, setOpen] = useState(false)
+  const rowRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
+  const current = options.find((option) => option.value === value) ?? options[0]
+
+  /** 打开时焦点落在当前那一项上：键盘与读屏都从"现在是哪个"开始 */
+  useEffect(() => {
+    if (!open) return
+    const list = listRef.current
+    const target =
+      list?.querySelector<HTMLElement>('[aria-selected="true"]') ??
+      list?.querySelector<HTMLElement>('[role="option"]')
+    target?.focus()
+    /**
+     * ★ 聚焦只把**那一项**露出来，不保证整列露出来。
+     *   2026-12-08 在 844×390（手机横屏那一档）量到：浮层 `max-height` 只有 272px，
+     *   倍速那一列 192px 高、从 y=227 展开到 419，而浮层的下沿在 382——
+     *   最后一项「1.5×」落在浮层外 37px、视口外 29px：看得见一半，点不到，
+     *   也没有任何东西提示"这里能滚"。而横屏正是手机上读这本书的主姿势。
+     *   所以整列自己走到可见处：列（192）比浮层视口（272）矮，一定放得下。
+     *   竖屏 390×844 时浮层不滚（`scrollHeight === clientHeight === 486`），这行是空操作。
+     */
+    list?.scrollIntoView({ block: 'nearest' })
+  }, [open])
+
+  /** 点外面收起（与浮层那条同一条规矩） */
+  useEffect(() => {
+    if (!open) return
+    const onDown = (event: PointerEvent): void => {
+      if (
+        rowRef.current &&
+        event.target instanceof Node &&
+        !rowRef.current.contains(event.target)
+      ) {
+        setOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', onDown)
+    return () => document.removeEventListener('pointerdown', onDown)
+  }, [open])
+
+  /** 收起并把焦点还回触发器（键盘选完、按 Esc 都走它） */
+  const close = (): void => {
+    setOpen(false)
+    buttonRef.current?.focus()
+  }
+
+  const choose = (next: string): void => {
+    onChange(next)
+    close()
+  }
+
+  const onListKeyDown = (event: React.KeyboardEvent<HTMLUListElement>): void => {
+    if (event.key === 'Escape') {
+      /**
+       * ★ 光 `stopPropagation()` 拦不住浮层：`ReaderBook` 那条 Esc 挂在 `document`
+       *   上，而 React 的事件监听也在 `document`（Next 这一版拿整个文档做 hydration
+       *   容器）。同一个节点上的两个监听，`stopPropagation` 管不着另一个——
+       *   2026-12-08 量到的症状是"按一下 Esc，下拉没了、浮层也没了"。
+       *   所以这里另外 `preventDefault()`，浮层那条改成看 `defaultPrevented` 让路。
+       *   两层一起写是刻意的：`stopPropagation` 管真冒泡到别处的监听，
+       *   `preventDefault` 管同一个节点上的那一条。
+       */
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+      return
+    }
+    if (event.key === 'Tab') {
+      // 焦点要去别处了：这一列跟着收起，但不抢焦点
+      setOpen(false)
+      return
+    }
+    const items = Array.from(
+      listRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [],
+    )
+    const index = items.indexOf(document.activeElement as HTMLElement)
+    const focusAt = (next: number): void => items[(next + items.length) % items.length]?.focus()
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      focusAt(index + 1)
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      focusAt(index - 1)
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      focusAt(0)
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      focusAt(items.length - 1)
+    }
+  }
+
+  return (
+    <div className="reader__lisel" ref={rowRef}>
+      <span className="reader__lisel-label">{label}</span>
+      <button
+        type="button"
+        ref={buttonRef}
+        className="reader__lisel-btn"
+        onClick={() => setOpen((prev) => !prev)}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            setOpen(true)
+          }
+        }}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`${label}：${current.label}`}
+      >
+        {current.label}
+        {/* 折角箭头：展开时翻 180°（纯装饰；`prefers-reduced-motion` 下撤掉过渡，
+            终态与展开后一致） */}
+        <svg
+          viewBox="0 0 12 12"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M2.5 4.5 6 8l3.5-3.5" />
+        </svg>
+      </button>
+      {open && (
+        <ul
+          ref={listRef}
+          className="reader__lisel-list"
+          role="listbox"
+          aria-label={label}
+          onKeyDown={onListKeyDown}
+        >
+          {options.map((option) => (
+            <li
+              key={option.value}
+              className="reader__lisel-opt"
+              role="option"
+              aria-selected={option.value === value}
+              tabIndex={-1}
+              onClick={() => choose(option.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  choose(option.value)
+                }
+              }}
+            >
+              <span>{option.label}</span>
+              {option.value === value && (
+                <span className="reader__lisel-tick" aria-hidden="true">
+                  ✓
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 

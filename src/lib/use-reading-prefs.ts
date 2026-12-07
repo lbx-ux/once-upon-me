@@ -12,18 +12,17 @@
  *   要是把初值写成"读得到就读"的样子，客户端第一次渲染就会与那份 HTML 不一致
  *   ——轻则闪一下，重则 hydration 报错。`AppShell` 的侧栏折叠（`COLLAPSE_KEY`）
  *   就是同一件事的第一处，那里的注释写着同一条推理。
- *   ★ 代价认下：选了自动朗读的人，进阅读器时会先看到一瞬「▶ 朗读」再变成
- *     「▶ 自动朗读」。那是两个字的一次替换，而它换来的是首屏不会错。
- *     2026-10-18 加的底图那一档把这条代价放大了：它换的不是两个字，是整屏的底。
- *       仍然这么办——另一条路（把偏好读在服务端）要动 cookie 与渲染方式，
- *       而这一屏的底图只是"两层色差几个级"，闪一下远不到"先看错一屏"。
+ *   ★ 代价认下：2026-10-18 加的底图那一档把这条代价放大了——它换的不是两个字，
+ *     是整屏的底。仍然这么办：另一条路（把偏好读在服务端）要动 cookie 与渲染方式，
+ *     而这一屏的底图只是"两层色差几个级"，闪一下远不到"先看错一屏"。
  *
  * 不做跨标签页同步（`storage` 事件）：设置弹窗与阅读器不会同时开着——
  *   两个阅读器都不在 `(studio)` 路由组里，侧栏压根不出现。
  *
- * 2026-10-20：`useTurnMode` 一个变两个（`useSharedTurnMode`），因为阅读偏好里
- *   多了一节「共读版」，两档各落一个键。两者共用下面那个 `useStoredTurnMode`——
- *   它们只该在"读哪个键"上不同。
+ * ★ 2026-12-08：「阅读偏好」（翻页这件事交给谁）连同 `lib/reading-prefs.ts`
+ *   一起删了——用户把设置里「独读版 / 共读版 · 自动朗读」两节整块拿掉，
+ *   改成阅读器里自己有两个入口（规则见 `use-narration.ts` 文件头）。
+ *   这个文件现在只剩底图与横屏提示两份。
  */
 
 import { useCallback, useEffect, useState } from 'react'
@@ -36,68 +35,11 @@ import {
   type ReaderPaperOption,
 } from './reader-paper.ts'
 import {
-  DEFAULT_TURN_MODE,
-  loadSharedTurnMode,
-  loadTurnMode,
-  saveSharedTurnMode,
-  saveTurnMode,
-  type TurnMode,
-} from './reading-prefs.ts'
-import {
   DEFAULT_ROTATE_HINT,
   loadRotateHint,
   saveRotateHint,
   type RotateHintMode,
 } from './rotate-hint.ts'
-
-export function useTurnMode(): {
-  turnMode: TurnMode
-  setTurnMode: (mode: TurnMode) => void
-} {
-  const [turnMode, setTurnMode] = useStoredTurnMode(loadTurnMode, saveTurnMode)
-  return { turnMode, setTurnMode }
-}
-
-/**
- * 共读版那一档（2026-10-20）。与上面那个同形、同一份实现，只是读另一个键
- * （`SHARED_TURN_MODE_KEY`）——两档各选各的，理由写在 `reading-prefs.ts` 的文件头。
- * 阅读器按 `story.form` 二选一喂给朗读那一套，所以这一屏最多读两个 `localStorage`
- *   键、各一次，代价可以忽略。
- */
-export function useSharedTurnMode(): {
-  turnMode: TurnMode
-  setTurnMode: (mode: TurnMode) => void
-} {
-  const [turnMode, setTurnMode] = useStoredTurnMode(loadSharedTurnMode, saveSharedTurnMode)
-  return { turnMode, setTurnMode }
-}
-
-/**
- * 「挂载后只读一次、选一下就落盘」这一套的唯一一份。
- * 两个 turn-mode 钩子共用它，是刻意的：它们只该在读哪个键上不同，
- *   连初值或落盘时机上有一点差别都会变成"两种形态里同一个偏好的脾气不一样"。
- */
-function useStoredTurnMode(
-  load: () => TurnMode,
-  save: (mode: TurnMode) => void,
-): [TurnMode, (mode: TurnMode) => void] {
-  const [mode, apply] = useState<TurnMode>(DEFAULT_TURN_MODE)
-
-  useEffect(() => {
-    apply(load())
-  }, [load])
-
-  /** 选一下就落盘：这层没有"保存"按钮，也没有第二个家 */
-  const setMode = useCallback(
-    (next: TurnMode): void => {
-      apply(next)
-      save(next)
-    },
-    [save],
-  )
-
-  return [mode, setMode]
-}
 
 /**
  * 阅读器那层底图。两台阅读器共用同一个偏好（`reader-paper.ts` 文件头第 4 条）。

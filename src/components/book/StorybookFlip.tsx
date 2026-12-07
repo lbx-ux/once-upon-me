@@ -426,10 +426,9 @@ export default function StorybookFlip({ audio }: { audio: DemoBookAudio }) {
     urls: audio.url[branch],
     /** 封面是 0、四个跨页是 1–4，与 `use-narration.ts` 的屏序号口径一致 */
     opening: page,
-    /** 只有"自动朗读"那一趟读它，而这一节钉死了 `mode: 'manual'`（见文件头）。 */
+    /** 这一节是滚动驱动的，没有翻页补间：`settled` 恒真 */
     settled: true,
     goTo,
-    mode: 'manual',
   })
   /** 改名是要说清用途：这一节用它做"翻页就停"和"滚出视口就停"，不走自动朗读 */
   const { takeOver: stopNarration } = narration

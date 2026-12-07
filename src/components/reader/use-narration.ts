@@ -6,7 +6,7 @@
  * 起因是"第三份抄件"。`ReaderBook`（`/reader/[bookId]`）与 `BooklistReader`
  * （灵感书单那本样书）里各有一份 `speaking` / `audioFailed` / `audioRef` /
  * `stopSpeaking` / `toggleSpeaking` / `<audio onEnded onError>`，逐行几乎一样；
- * 而「自动朗读」（侧栏 设置 · 阅读偏好）要往这套逻辑里再加一条会自己往前走的链。
+ * 而「自动朗读」要往这套逻辑里再加一条会自己往前走的链。
  * 再各抄一遍，两条链迟早漂成两个脾气——同一个产品里两个阅读器的朗读钮
  * 一个能自动翻一个不能，读起来像两个团队做的（`Dialog.tsx` 文件头为同一件事
  * 写过"两套关闭规矩"那笔账）。
@@ -50,12 +50,23 @@
  *   就有两条互不知道的播放链（一处按了停，另一处还在响），而这一屏的声音本来就
  *   只有一个出处。所以搬运过来，`speaking`（正文）与 `clipStep`（选项）的互斥
  *   由三个入口把关：`speak` / `toggleChoice` / `stop`。
+ *
+ * ★ 2026-10-30（「只听」播放条）加的是**同一趟链**的三个旋钮，不是第二条链：
+ *   `playAll()` 与自动朗读那颗钮开的是同一个 `autoOn`，倍速与睡眠定时都写在这一个
+ *   `<audio>` 上。理由就是上面那一句——两个元素就有两条互不知情的播放链。
+ *
+ * ★ 2026-12-08：自动朗读**只留一个入口**，去掉"阅读偏好"那一层。
+ *   用户把设置里「独读版 / 共读版 · 自动朗读」两节删了，要求"阅读器里再加一个
+ *   自动朗读"。于是这里没有 `mode` 了：底栏那颗钮永远只管当前这一页，
+ *   浮层里那颗钮永远管整本（`playAll`）。从前它们靠 `mode` 二选一，而两条路的
+ *   `onEnded` 判据是"这一趟开着没有"（`autoOn`），不是偏好——这一版把这句
+ *   写成真的。旧键 `xiaozhujue.reader.turn(.shared)` 不再有人读：偏好没了，
+ *   按一次才走的那条越走越窄的路只剩按钮自己。
  */
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 
 import { autoCueOf } from './reader-model.ts'
-import type { TurnMode } from '@/lib/reading-prefs.ts'
 
 export type NarrationOptions = {
   /** 第 k 屏（1-based）的朗读地址，长度 = 屏数；封面与封底不在内。`null` = 这一屏没录 */
@@ -66,8 +77,6 @@ export type NarrationOptions = {
   settled: boolean
   /** 翻到第 k 屏。只有自动朗读这一趟会调它——手动翻页走组件自己那条 `turn()` */
   goTo: (opening: number) => void
-  /** 用户的阅读偏好（`lib/reading-prefs.ts`）。共读版那一档由组件挑好了再喂进来 */
-  mode: TurnMode
   /**
    * 这一屏选择点的三段：引导提问 → 选项 A → 选项 B（`reader-model.ts` 的
    * `choiceClipsOf` 给的就是它）。`null` = 这一屏没有选择点（独读版恒为 `null`）。
@@ -80,18 +89,24 @@ export type NarrationOptions = {
    * 只有"还拦着那个选择点"的一屏才算（规则 4）：组件的 `blocked` 是它唯一的来源。
    */
   stopAt?: number | null
+  /**
+   * 系统那层媒体面板（锁屏、耳机线控、车机）上显示的书名。
+   * 不给就不设 `mediaSession`——"只听"这一条在这几个地方最有用，而那边只显示
+   *   这个字符串，没有它就只有浏览器自己猜的域名与文件名。
+   */
+  mediaTitle?: string
 }
 
 /**
- * 朗读钮长什么样、说了什么。★ 算在 hook 里而不是各组件里：自动/手动 × 开/停
- * 是四种组合，两个阅读器各推一遍就是两份会漂的文案（`aria-label` 尤其容易漂，
- * 而它是读屏唯一的入口）。组件只管把 class 名套上去。
+ * 朗读钮长什么样、说了什么。★ 算在 hook 里而不是各组件里：三台阅读器各推一遍
+ * 就是三份会漂的文案（`aria-label` 尤其容易漂，而它是读屏唯一的入口）。
+ * 组件只管把 class 名套上去。
  */
 export type NarrationButton = {
   label: string
   ariaLabel: string
   pressed: boolean
-  /** 手动模式下"这一屏没录"是禁用；自动模式下永远可按（见 hook 里那条注释） */
+  /** "这一屏没录"时是禁用；但整本那一趟开着时永远可按（那一颗要能停） */
   disabled: boolean
 }
 
@@ -124,6 +139,30 @@ export type Narration = {
   awaitingPick: boolean
   /** 孩子选了哪一支 —— 停声，但这一趟继续（规则 4 末一条） */
   continueAfterPick: () => void
+
+  /* ── 「只听」播放条（2026-10-30）────────────────────────────────────────
+   * 这一条不是自动朗读的替身：它开的是**同一趟链**（同一个 `autoOn`），
+   * 差别在"从哪儿起"与它带的三个旋钮。底栏那颗朗读钮永远只管当前一屏，
+   * 而躺下来的人要的是整本——所以它不读别的，一律从当前这一屏往后念。
+   *   （2026-12-08 之前这是靠"阅读偏好"分出来的；偏好删了，分工也就不需要
+   *   一句话来解释了。）
+   */
+
+  /**
+   * 只听 / 停。★ 已经在念就停，没在念就整本连播（封面与封底上按 = 从第 1 页起，
+   * 规则 1 的两个端点在这里原样成立）。
+   */
+  playAll: () => void
+  /** 把声音停掉、这一趟也结束。`takeOver` 与它只差"人翻页了"那一个语境 */
+  stopAll: () => void
+  /** 这一趟开着没有。★ 界面上「■ 停止」跟着它，不跟着偏好 */
+  chainOn: boolean
+  /** 倍速：0.8 / 1 / 1.2 / 1.5（`playbackRate`，不改音高） */
+  rate: number
+  setRate: (rate: number) => void
+  /** 睡眠定时：分钟数，`null` = 关。到点停声 */
+  sleepMinutes: number | null
+  setSleepMinutes: (minutes: number | null) => void
 }
 
 export function useNarration({
@@ -131,9 +170,9 @@ export function useNarration({
   opening,
   settled,
   goTo,
-  mode,
   choiceClips = null,
   stopAt = null,
+  mediaTitle,
 }: NarrationOptions): Narration {
   const audioRef = useRef<HTMLAudioElement>(null)
   const [speaking, setSpeaking] = useState<number | null>(null)
@@ -143,6 +182,14 @@ export function useNarration({
   const [clipStep, setClipStep] = useState<number | null>(null)
   /** 这一趟停在选择点上等孩子选。★ 它守着"念过的那一屏不再重念"（规则 4） */
   const [awaitingPick, setAwaitingPick] = useState(false)
+  /**
+   * 倍速。★ 真正的值是 `rateRef`，state 只给界面看：`speak` / `playClip` 是
+   *   `useCallback`，把它们依赖到 state 上会让每换一次倍速整条链换一次身份
+   *   （自动朗读那条 effect 跟着重跑一遍，正在念的这一屏会被判成"还没念"）。
+   */
+  const rateRef = useRef(1)
+  const [rate, setRateState] = useState(1)
+  const [sleepMinutes, setSleepMinutesState] = useState<number | null>(null)
 
   const screenCount = urls.length
   const fullyNarrated = screenCount > 0 && urls.every((url) => url !== null)
@@ -167,6 +214,16 @@ export function useNarration({
   }, [])
 
   /**
+   * 停声，这一趟也结束。★ 与 `stop()` 的区别是它连"链"一起关：
+   * 只停声的话，链发现当前这一屏还没念会立刻把它重新念起来（听感是"按了停又自己响了"）。
+   */
+  const stopAll = useCallback(() => {
+    setAutoOn(false)
+    setAwaitingPick(false)
+    stop()
+  }, [stop])
+
+  /**
    * 念第 k 屏。
    * ★ 换屏必须重设 `src`：不重设就会从上一屏的播放位置接着放
    *   （症状是"点了没声"，因为上一段已经放完了）。
@@ -178,6 +235,8 @@ export function useNarration({
       const url = urls[screen - 1] ?? null
       if (!el || !url) return
       el.src = url
+      // 换 src 不会丢 playbackRate，但重设一次是"这一次起播就用这个速度"的明文保证
+      el.playbackRate = rateRef.current
       setAudioFailed(null)
       setClipStep(null)
       // `play()` 返回 promise；被浏览器拦下或文件读不到时它会 reject。
@@ -215,6 +274,7 @@ export function useNarration({
         return
       }
       el.src = url
+      el.playbackRate = rateRef.current
       setAudioFailed(null)
       setSpeaking(null)
       void el.play().catch(() => {
@@ -267,34 +327,104 @@ export function useNarration({
     speak,
   ])
 
-  const toggle = useCallback(() => {
-    if (mode === 'auto') {
-      if (autoOn) {
-        setAutoOn(false)
-        setAwaitingPick(false)
-        stop()
-        return
-      }
-      // 封面与封底上按下去都是"从头念一遍"（规则 1）
-      if (autoCueOf(opening, screenCount).kind !== 'speak') goTo(1)
-      // 停在选择点上再按一次，是"从这一屏重念一遍"：不清掉"正在等"的话，
-      //   上面那条守卫会把这一趟原样吃掉——按钮亮着、一句都不念
-      setAwaitingPick(false)
-      setAutoOn(true)
+  /* 「只听」的三个旋钮（2026-10-30）。它们都作用在同一个 `<audio>` 与同一个 `autoOn` 上 */
+
+  /** 倍速。`playbackRate` 只改速度、不改音高（浏览器默认 preservePitch） */
+  const setRate = useCallback((value: number) => {
+    rateRef.current = value
+    setRateState(value)
+    const el = audioRef.current
+    if (el) el.playbackRate = value
+  }, [])
+
+  const setSleepMinutes = useCallback((minutes: number | null) => {
+    setSleepMinutesState(minutes)
+  }, [])
+
+  /**
+   * 整本连播 / 停（界面上的「▶ 自动朗读」）。★ 这条链唯一的入口：
+   * 底栏那颗钮只管当前这一页，要"念完"的人是按这里。
+   * 封面与封底上按 = 从第 1 页起（规则 1 的两个端点，这里原样成立）。
+   */
+  const playAll = useCallback(() => {
+    if (autoOn) {
+      stopAll()
       return
     }
-    // 手动：念 / 停，念的永远是当前这一屏
+    if (autoCueOf(opening, screenCount).kind !== 'speak') goTo(1)
+    // 停在选择点上再按一次 = 从这一屏重念一遍（与 `toggle` 那条守卫同一个理由）
+    setAwaitingPick(false)
+    setAutoOn(true)
+  }, [autoOn, opening, screenCount, goTo, stopAll])
+
+  /**
+   * 睡眠定时：到点停声。★ 用 `setTimeout` 而不是在 `onEnded` 里减时间：
+   *   一页两三分钟，按页减的误差就是"多听了一整页"；而这一条要的是墙上的钟。
+   * 到点之后自己复位成"关"——留着数字会让人以为又续了一轮。
+   */
+  useEffect(() => {
+    if (sleepMinutes === null) return
+    const timer = setTimeout(() => {
+      setSleepMinutesState(null)
+      stopAll()
+    }, sleepMinutes * 60_000)
+    return () => clearTimeout(timer)
+  }, [sleepMinutes, stopAll])
+
+  /**
+   * 锁屏 / 耳机线控 / 车机上的那层媒体面板。★ 只设元数据与三个动作，
+   * 播放仍然走同一个 `<audio>` —— 这里不做第二条播放链。
+   * 设不上就设不上（老浏览器没有 `mediaSession`、个别 action 不支持）：
+   * `<audio>` 自己那套面板照样能用，一个装饰性的元数据不该把整页弄崩。
+   */
+  useEffect(() => {
+    if (!mediaTitle || typeof window === 'undefined' || !('mediaSession' in navigator)) return
+    const session = navigator.mediaSession
+    const handlers: MediaSessionAction[] = ['play', 'pause', 'stop']
+    try {
+      if (typeof MediaMetadata !== 'undefined') {
+        session.metadata = new MediaMetadata({
+          title: mediaTitle,
+          artist: '小主角',
+          album: mediaTitle,
+        })
+      }
+      session.setActionHandler('play', () => {
+        if (!autoOn) playAll()
+      })
+      session.setActionHandler('pause', () => stopAll())
+      session.setActionHandler('stop', () => stopAll())
+    } catch {
+      return
+    }
+    return () => {
+      try {
+        for (const action of handlers) session.setActionHandler(action, null)
+      } catch {
+        // 同上：清不掉也不会留下第二条链，浏览器在离开这一页时会自己收走
+      }
+    }
+  }, [mediaTitle, autoOn, playAll, stopAll])
+
+  /**
+   * 朗读 / 停。★ 永远只管当前这一页（整本那条入口是 `playAll`）。
+   * 这一趟（`autoOn`）开着时它停的是**整趟**：只停声的话，那条链发现这一页
+   * 还没念会立刻重新念起来（"按了停又自己响了"）。
+   */
+  const toggle = useCallback(() => {
+    if (autoOn) {
+      stopAll()
+      return
+    }
     if (!canSpeak) return
     if (speaking === opening) stop()
     else speak(opening)
-  }, [mode, autoOn, opening, screenCount, goTo, canSpeak, speaking, stop, speak])
+  }, [autoOn, canSpeak, opening, speaking, stop, stopAll, speak])
 
   /** 人翻页了：停声、这一趟结束（规则 2） */
   const takeOver = useCallback(() => {
-    stop()
-    setAutoOn(false)
-    setAwaitingPick(false)
-  }, [stop])
+    stopAll()
+  }, [stopAll])
 
   /**
    * 孩子按下选择点上的某一支（`ReaderBook.pickVia` 调它）。
@@ -338,7 +468,7 @@ export function useNarration({
     }
 
     setSpeaking(null)
-    if (mode !== 'auto' || !autoOn) return
+    if (!autoOn) return
 
     /**
      * ★ 到选择点了：正文念完不再往下翻（规则 4）。
@@ -353,7 +483,7 @@ export function useNarration({
       return
     }
     goTo(opening + 1)
-  }, [clipStep, choiceClips, playClip, autoOn, mode, stopAt, opening, choiceCanSpeak, goTo])
+  }, [clipStep, choiceClips, playClip, autoOn, stopAt, opening, choiceCanSpeak, goTo])
 
   /**
    * 音频读不出来。★ 除了记下"是哪一屏"，还要把自动朗读停掉：
@@ -372,31 +502,24 @@ export function useNarration({
     setAutoOn(false)
   }, [clipStep, autoOn, speaking])
 
-  const button: NarrationButton =
-    mode === 'auto'
-      ? {
-          label: autoOn ? '■ 停止' : '▶ 自动朗读',
-          // 封面与封底上那一下的意思是"从头念一遍"；在某一页上是"从这一页往后念"
-          ariaLabel: autoOn
-            ? '停止自动朗读'
-            : canSpeak
-              ? '从这一页开始自动朗读'
-              : '从第一页开始自动朗读',
-          pressed: autoOn,
-          // 自动模式下永远可按：这种书已经过了判据 ①（整本都有朗读），
-          //   而封面与封底上按下去是"从头念一遍"，不是"这一面没有可念的"
-          disabled: false,
-        }
-      : {
-          label: speaking === opening ? '■ 停止' : '▶ 朗读',
-          ariaLabel: canSpeak
-            ? speaking === opening
-              ? '停止朗读这一页'
-              : '朗读这一页'
-            : '封面与封底没有朗读',
-          pressed: speaking === opening,
-          disabled: !canSpeak,
-        }
+  /**
+   * 底栏那颗钮。链开着（`autoOn`）时它读作「■ 停止」——按下去停的是整趟
+   * （`toggle` 那条守卫）；没开时是老样子：念当前这一页 / 停。
+   */
+  const playing = autoOn || speaking === opening
+  const button: NarrationButton = {
+    label: playing ? '■ 停止' : '▶ 朗读',
+    ariaLabel: autoOn
+      ? '停止朗读'
+      : canSpeak
+        ? speaking === opening
+          ? '停止朗读这一页'
+          : '朗读这一页'
+        : '封面与封底没有朗读',
+    pressed: playing,
+    // 链开着时永远可按（那一下要能停）；没开时封面封底与没录的那一屏禁用
+    disabled: !canSpeak && !autoOn,
+  }
 
   return {
     audioRef,
@@ -414,5 +537,12 @@ export function useNarration({
     toggleChoice,
     awaitingPick,
     continueAfterPick,
+    playAll,
+    stopAll,
+    chainOn: autoOn,
+    rate,
+    setRate,
+    sleepMinutes,
+    setSleepMinutes,
   }
 }

@@ -57,7 +57,7 @@ import { isBookId } from '@/lib/engine/index.ts'
 import type { AssetStore } from '@/lib/engine/providers/types.ts'
 import { requireCapability } from '@/lib/auth/session.ts'
 import { resolveShareAccess, shareAllowsAsset } from '@/lib/share/access.ts'
-import { parseRange } from '@/lib/http-range.ts'
+import { byteResponse, contentTypeOf } from '@/lib/byte-response.ts'
 
 import type { NextRequest } from 'next/server'
 import {
@@ -76,92 +76,6 @@ const ALLOWED_PREFIXES = ['cards/', 'books/', 'assets/'] as const
 
 /** 名字里带内容指纹的可以长缓存；别的（会被改写的清单与日志）一律不缓存 */
 const FINGERPRINTED = /\.(?:[0-9a-f]{12})\.[a-z0-9]+$/i
-
-function contentTypeOf(name: string): string {
-  const ext = name.includes('.') ? (name.split('.').pop() ?? '').toLowerCase() : ''
-  return ext === 'png'
-    ? 'image/png'
-    : ext === 'webp'
-      ? 'image/webp'
-      : ext === 'jpg' || ext === 'jpeg'
-        ? 'image/jpeg'
-        : ext === 'json'
-          ? 'application/json; charset=utf-8'
-          : ext === 'jsonl' || ext === 'txt'
-            ? 'text/plain; charset=utf-8'
-            : // ★ 音频这一档是补的：漏了它，朗读音频会以
-              // `application/octet-stream` 发出去，浏览器认不认全靠猜。
-              // 顺带记一条同源的教训：百炼回的 content-type 是 `audio/mpeg`
-              // （不含 "mp3" 三个字符），`stores.ts` 的 extensionOf 在那里踩过一次。
-              ext === 'mp3'
-              ? 'audio/mpeg'
-              : ext === 'm4a'
-                ? 'audio/mp4'
-                : ext === 'wav'
-                  ? 'audio/wav'
-                  : 'application/octet-stream'
-}
-
-function byteResponse(
-  bytes: Uint8Array,
-  contentType: string,
-  cacheable: boolean,
-  rangeHeader: string | null,
-): Response {
-  // ★ `private` 不是保守，是这条 URL 的语义：访问要登录，而地址里不带用户。
-  //   `public` 会让浏览器之外的共享缓存（CDN、反向代理）把甲的那一页发给乙。
-  //   内容寻址的文件名可以长缓存，但只能留在"这一位用户"的缓存里。
-  const cache = cacheable ? 'private, max-age=31536000, immutable' : 'no-store'
-  const size = bytes.byteLength
-  const wanted = parseRange(rangeHeader, size)
-
-  // 要不到那一段：416 + `bytes */size`，让浏览器知道这一份有多大
-  if (wanted === 'unsatisfiable') {
-    return new Response(null, {
-      status: 416,
-      headers: {
-        'Content-Range': `bytes */${size}`,
-        'Accept-Ranges': 'bytes',
-        'Cache-Control': cache,
-      },
-    })
-  }
-
-  // 交出 ArrayBuffer 而不是 Uint8Array 视图：BodyInit 收 ArrayBuffer，
-  // 而 Uint8Array<ArrayBufferLike> 在新版 TS 的 lib 里不再被接受
-  const bodyOf = (part: Uint8Array): ArrayBuffer =>
-    part.buffer.slice(part.byteOffset, part.byteOffset + part.byteLength) as ArrayBuffer
-
-  if (wanted === null) {
-    return new Response(bodyOf(bytes), {
-      status: 200,
-      headers: {
-        'Content-Type': contentType,
-        // 这三条头是 2026-10-18 补的（用户："我点开是0秒"）：
-        // · `Content-Length`：不写它 Next 会走 `Transfer-Encoding: chunked`，
-        //   浏览器连这一份多大都不知道——而 mp3 没有 Xing 头时，
-        //   时长只有"读末尾"这一条路（见 `http-range.ts` 文件头）；
-        // · `Accept-Ranges`：告诉浏览器"可以来要某一段"；
-        // · `Cache-Control` 见上。
-        'Content-Length': String(size),
-        'Accept-Ranges': 'bytes',
-        'Cache-Control': cache,
-      },
-    })
-  }
-
-  const slice = bytes.subarray(wanted.start, wanted.end + 1)
-  return new Response(bodyOf(slice), {
-    status: 206,
-    headers: {
-      'Content-Type': contentType,
-      'Content-Length': String(slice.byteLength),
-      'Content-Range': `bytes ${wanted.start}-${wanted.end}/${size}`,
-      'Accept-Ranges': 'bytes',
-      'Cache-Control': cache,
-    },
-  })
-}
 
 /** 越界与不存在对外是同一件事，所以这里只区分"读到"与"读不到" */
 async function readOrNull(store: AssetStore, relative: string): Promise<Uint8Array | null> {

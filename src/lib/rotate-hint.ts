@@ -26,7 +26,8 @@
  */
 
 /**
- * 存储键。★ 与 `xiaozhujue.reader.turn`（翻页方式）、`xiaozhujue.reader.paper`（底图）、
+ * 存储键。★ 与 `xiaozhujue.reader.turn`（翻页方式，2026-12-08 起已无人读）、
+ * `xiaozhujue.reader.paper`（底图）、
  * `xiaozhujue.reader.path.*`（选了哪一支）同一个名字空间 —— 它是这一族的第五样东西，
  * 不是新开的一族。
  */

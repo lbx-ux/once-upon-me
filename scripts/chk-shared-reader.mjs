@@ -610,8 +610,12 @@ check(
 await flipTo('第 5 页', 3)
 const bar = await barButtons()
 /* ★ 这一按失败时先说清**点到了谁**：命中测试被谁截走（不然"点漏了"会被读成"没出声"） */
+/* ★ 选择器必须限定到 `.reader__bar`：右上角浮层里那颗「▶ 自动朗读」也带
+   `.reader__audio`，而且它在 DOM 里排在底栏之前（浮层是常驻 DOM、`hidden` 收起来
+   的那一种）。不限定就量到一颗 `hidden` 的钮——矩形全零、`elementFromPoint` 落在
+   文档左上角，读数看着像"被谁截走了"。2026-12-08 加浮层时踩的这个坑。 */
 const audioHit = await evaluate(`(() => {
-  const el = document.querySelector('.reader__audio')
+  const el = document.querySelector('.reader__bar .reader__audio')
   if (!el) return null
   const r = el.getBoundingClientRect()
   const top = document.elementFromPoint(Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2))
@@ -637,11 +641,12 @@ const uaBefore = await evaluate(
 async function tapAudioUntilFetched() {
   for (let tap = 0; tap < 3; tap += 1) {
     // 钮此刻写着"■ 停止"= 它自己以为在念，那么先按一下是**停**，再按一下才是"念"
+    // ★ 限定到 `.reader__bar`（浮层那颗也叫 `.reader__audio`，且排在前面）
     const speaking = await evaluate(
-      `document.querySelector('.reader__audio')?.textContent?.includes('■') ?? false`,
+      `document.querySelector('.reader__bar .reader__audio')?.textContent?.includes('■') ?? false`,
     )
-    if (speaking) await clickAt('.reader__audio')
-    await clickAt('.reader__audio')
+    if (speaking) await clickAt('.reader__bar .reader__audio')
+    await clickAt('.reader__bar .reader__audio')
     mark('MARK', '按下朗读')
     const until = Date.now() + 3000
     while (Date.now() < until && !has('page-6.mp3')) await sleep(150)
@@ -652,7 +657,7 @@ async function tapAudioUntilFetched() {
 
 const fetched = await tapAudioUntilFetched()
 const after = await evaluate(`(() => {
-  const b = document.querySelector('.reader__audio')
+  const b = document.querySelector('.reader__bar .reader__audio')
   const a = document.querySelector('audio')
   return {
     label: b ? b.textContent + (b.disabled ? '(禁用)' : '') : null,
@@ -787,17 +792,26 @@ check(
     JSON.stringify(assetLog.filter((e) => e[1] === 'MARK' || e[2].includes('page-6.mp3'))),
 )
 
-/* ── 判据 7b：共读版的自动朗读（2026-10-20）────────────────────────────────────
+/* ── 判据 7b：阅读器里的自动朗读（2026-12-08）────────────────────────────────
  *
- * 用户要的那条路：**有分支出现时就停下来、把分支那段音频念一下，选完再接着自动播**。
- * 这一条**只有真做才会不同**的地方有三处，三处都量：
- *   ① `currentSrc` 的**次序**（正文三页 → 提问 → 选项 A → 选项 B，一个不少、顺序不错）；
- *   ② 走完那三段之后**停在第 3 页**：底栏还是第 3 页、整趟**一次都没到封底**
+ * 用户把设置里「独读版 / 共读版 · 自动朗读」两节删了，要求"阅读器里再加一个
+ * 自动朗读"。现在两个入口的分工写死：
+ *   · 底栏那颗（`.reader__bar .reader__audio`）永远只管**当前这一页**——
+ *     点一下念、念完就停，页由人翻；
+ *   · 右上角浮层里那颗（`.reader__listen-play`）是**自动朗读**——按一次，
+ *     从这一屏往后一页页自己念、念完自己翻。
+ * 这一条**只有真做才会不同**的地方有四处，四处都量：
+ *   ① 底栏那颗读作「▶ 朗读」（不再跟着什么偏好变）；
+ *   ② 浮层那颗读作「▶ 自动朗读」，按下去之后两处都变成「■ 停止」
+ *      （两颗钮开的是同一个 `autoOn`，不是两条播放链）；
+ *   ③ `currentSrc` 的**次序**（正文三页 → 提问 → 选项 A → 选项 B，一个不少、顺序不错）；
+ *   ④ 走完那三段之后**停在第 3 页**：底栏还是第 3 页、整趟**一次都没到封底**
  *      （2026-10-20 之前这里一路翻过选择点到「读完啦」——`maxLeafOf` 挡的是 `›`
- *      那颗钮，挡不住这条链，而那正是这个功能要修的活 bug）；
- *   ③ 按下某一支之后起来的是**那一支**的音（b 支 = page-5.mp3），而 a 支的
- *      `page-4.*` 在这一趟里一次都没被请求。
+ *      那颗钮，挡不住这条链，而那正是这个功能要修的活 bug）。
  *
+ * ★ 选择器一个都不能省：`.reader__audio` 现在**两颗钮都有**（底栏那颗与浮层里
+ *   那颗），而浮层在 DOM 里靠前——写 `.reader__audio` 读到的是浮层那颗，
+ *   "底栏是不是手动"这条判据就永远绿在错误的元素上。
  * ★ 这一节必须真帧（不能在预览面板里点）：自动朗读那条链要 `settled` 为真，
  *   而那个面板隐藏时把 rAF 冻住了（文件头那条）。
  * ★ 音频会把整趟拖到分钟级：探针把 `playbackRate` 提到 8 倍**压缩等待**——
@@ -815,18 +829,19 @@ const freshFrom = mineOf(BOOK).length
 const freshAssets = () => [...new Set(mineOf(BOOK).slice(freshFrom))].sort()
 
 /**
- * ★ 两个前提都要先弄干净，缺一个这条判据就变成"没有判别力的绿"：
- *   · `turn.shared` = `'auto'` —— 这一节测的就是共读版那一档；
- *   · **整个 `localStorage` 先清掉** —— 前面几节在这本书上选过 a、又改选过 b，
- *     那个"已经选过"会让路径直接走通、选择点不再拦路，于是这一趟**根本不会停**，
- *     而屏幕上照样好看（"第 3 页 + ■ 停止"）。清掉之后这本书才是"第一次站上岔口"。
+ * ★ 前提要先弄干净：**整个 `localStorage` 清掉**——前面几节在这本书上选过 a、
+ *   又改选过 b，那个"已经选过"会让路径直接走通、选择点不再拦路，于是这一趟
+ *   **根本不会停**，而屏幕上照样好看（"第 3 页 + ■ 停止"）。
+ *   清掉之后这本书才是"第一次站上岔口"。
  */
 await evaluate(`localStorage.clear()`)
-await evaluate(`localStorage.setItem('xiaozhujue.reader.turn.shared', 'auto')`)
 await send('Page.navigate', { url: `${BASE}/reader/${BOOK}` })
 await sleep(2500)
 
-const buttonText = () => evaluate(`document.querySelector('.reader__audio')?.textContent ?? null`)
+const barButton = () =>
+  evaluate(`document.querySelector('.reader__bar .reader__audio')?.textContent ?? null`)
+const panelButton = () =>
+  evaluate(`document.querySelector('.reader__listen-play')?.textContent ?? null`)
 const noteText = () =>
   evaluate(`document.querySelector('.reader__meta--note')?.textContent ?? null`)
 
@@ -837,9 +852,18 @@ check(
   `audio 元素 ${audioCount} 个`,
 )
 check(
-  '★ 共读版读的是**它自己的**那个键（写了 shared 键 → 钮是「▶ 自动朗读」）',
-  (await buttonText()) === '▶ 自动朗读',
-  `钮=${await buttonText()}`,
+  '★ 底栏那颗是手动的那一颗：封面上一进来就读作「▶ 朗读」',
+  (await barButton()) === '▶ 朗读',
+  `底栏=${await barButton()}`,
+)
+
+// 打开浮层，再按里面那颗 —— 自动朗读的唯一入口
+await clickAt('.reader__listen-toggle')
+await sleep(300)
+check(
+  '★ 浮层里那颗才是自动朗读（「▶ 自动朗读」）',
+  (await panelButton()) === '▶ 自动朗读',
+  `浮层=${await panelButton()}`,
 )
 
 /** 一次采样：顺带把语速提到 8 倍（同一个元素，换源之后 `defaultPlaybackRate` 才留得住） */
@@ -856,7 +880,8 @@ const snap = () =>
       //   ※ 塞进模板字符串里的注释**不能有反引号**——有的话报错指向的不是真错处
       ended: a?.ended === true,
       readout: document.querySelector('.reader__readout')?.firstChild?.textContent?.trim() ?? null,
-      button: document.querySelector('.reader__audio')?.textContent ?? null,
+      bar: document.querySelector('.reader__bar .reader__audio')?.textContent ?? null,
+      panel: document.querySelector('.reader__listen-play')?.textContent ?? null,
       note: document.querySelector('.reader__meta--note')?.textContent ?? null,
     }
   })()`)
@@ -876,18 +901,19 @@ const record = async () => {
   return now
 }
 
-// 在封面上按一下 = 从第 1 页念起（规则 1 的两个端点之一）
-await clickAt('.reader__audio')
+// 在封面上按一下浮层那颗 = 从第 1 页念起（规则 1 的两个端点之一）
+await clickAt('.reader__listen-play')
 const deadline = Date.now() + 90000
 let parked = false
 while (Date.now() < deadline) {
   const now = await record()
-  // 停车的判据是**三件一起**：最后一段**念完了**、还开着（钮仍是「■ 停止」）、
+  // 停车的判据是**三件一起**：最后一段**念完了**、还开着（两颗钮仍是「■ 停止」）、
   // 而且底栏没有离开选择点那一屏
   if (
     now.src?.includes('opt-b.mp3') &&
     now.ended &&
-    now.button === '■ 停止' &&
+    now.bar === '■ 停止' &&
+    now.panel === '■ 停止' &&
     now.readout === '第 3 页'
   ) {
     parked = true
@@ -957,7 +983,7 @@ const resumed = await waitFor(
 check(
   '★★ 选完 b 支**接着念**：起来的是 b 支那一页的音（page-5.mp3），不用再按一次',
   resumed === true,
-  `钮=${await buttonText()}；底栏=${await readout()}`,
+  `底栏=${await barButton()}；底栏读数=${await readout()}`,
 )
 check(
   '★ 念的是**那一支**：a 支的 page-4.* 在自动这一趟里一次都没被请求',
@@ -972,36 +998,41 @@ const tookOver = await record()
 await sleep(2500)
 const afterTakeover = await record()
 check(
-  '★ 人翻页仍然一票否决：声音停、这一趟结束（钮回到「▶ 自动朗读」）、不再自己念下去',
-  tookOver.button === '▶ 自动朗读' &&
+  '★ 人翻页仍然一票否决：声音停、这一趟结束（两颗钮都回到各自的「▶ …」）、不再自己念下去',
+  tookOver.bar === '▶ 朗读' &&
+    tookOver.panel === '▶ 自动朗读' &&
     afterTakeover.playing === false &&
     afterTakeover.src === tookOver.src,
   `${JSON.stringify(tookOver)} → ${JSON.stringify(afterTakeover)}`,
 )
 
-/* ── 判据 7c：两档偏好**互不干扰**（两个键的意义全在这里）────────────────────
- * 两个方向都量，因为两种接错法长得不一样：共读版读了旧键（设置里改没反应），
- * 或者独读版被顺带改掉（睡前那本自己念起来）。只看一个方向的话，
- * 另一种错法照样全绿。 */
+/* ── 判据 7c：旧偏好键**再也不被读**（2026-12-08 删了偏好那一层）──────────────
+ * 判据故意写成"把两个旧键都设成 auto，界面不许有任何变化"：
+ *   · 底栏那颗仍然是「▶ 朗读」（它永远只管这一页）；
+ *   · 浮层那颗仍然是「▶ 自动朗读」（它管整本，但只在按下去之后）。
+ * 两个方向都量，因为两种接错法长得不一样：又有人把旧键读了回来（设置里那个
+ *   开关早删了，读它就成了没有入口的暗开关），或者底栏那颗偷偷变成了自动。
+ * ★ 判据不许写成"比删之前好"——半修的读数看起来就像修好了；这里要的是**一点都没变**。 */
 
 await evaluate(`localStorage.clear()`)
 await evaluate(`localStorage.setItem('xiaozhujue.reader.turn', 'auto')`)
+await evaluate(`localStorage.setItem('xiaozhujue.reader.turn.shared', 'auto')`)
 await send('Page.navigate', { url: `${BASE}/reader/${BOOK}` })
 await sleep(2500)
+await clickAt('.reader__listen-toggle')
+await sleep(300)
 check(
-  '★ 只设**独读版**那一档时，共读版这本书仍然是手动（钮是「▶ 朗读」）',
-  (await buttonText()) === '▶ 朗读',
-  `钮=${await buttonText()}`,
+  '★ 旧键全是 auto 也不生效（共读版这本书）：底栏仍是「▶ 朗读」、浮层仍是「▶ 自动朗读」',
+  (await barButton()) === '▶ 朗读' && (await panelButton()) === '▶ 自动朗读',
+  `底栏=${await barButton()}；浮层=${await panelButton()}`,
 )
 
-await evaluate(`localStorage.clear()`)
-await evaluate(`localStorage.setItem('xiaozhujue.reader.turn.shared', 'auto')`)
 await send('Page.navigate', { url: `${BASE}/reader/${SOLO_BOOK}` })
 await sleep(2500)
 check(
-  '★ 反过来：只设**共读版**那一档时，独读版那本书仍然是手动',
-  (await buttonText()) === '▶ 朗读',
-  `钮=${await buttonText()}`,
+  '★ 反过来（独读版那本书）：同一个旧键同样没人读，底栏仍是「▶ 朗读」',
+  (await barButton()) === '▶ 朗读',
+  `底栏=${await barButton()}`,
 )
 
 // 收工：偏好清干净，下面两节按老口径（手动）跑
@@ -1099,7 +1130,9 @@ const missingDom = await evaluate(`(() => {
     paper: paper ? paper.textContent : null,
     onScreen: !!r && r.width > 0 && r.height > 0,
     body: [...(face?.querySelectorAll('.reader__text p') ?? [])].map((p) => p.textContent ?? '').join(''),
-    audio: document.querySelector('.reader__audio')?.disabled === false,
+    // ★ 底栏那颗（选择器限到 .reader__bar）：浮层那颗不带 disabled，
+    //   量到它这条判据就恒真了（它是"整本开着"时才该按的那一颗）
+    audio: document.querySelector('.reader__bar .reader__audio')?.disabled === false,
   }
 })()`)
 check(
@@ -1122,7 +1155,7 @@ check(
   !has('page-5.webp', MISSING_BOOK) && badOf(MISSING_BOOK).length === 0,
   `取过：${assets(MISSING_BOOK).join(', ') || '什么都没取'}；失败：${badOf(MISSING_BOOK).join(' | ') || '无'}`,
 )
-await clickAt('.reader__audio')
+await clickAt('.reader__bar .reader__audio')
 const heardMissing = await waitFor(
   `[...document.querySelectorAll('audio')].some((a) => a.src.includes('page-5.mp3'))`,
   6000,

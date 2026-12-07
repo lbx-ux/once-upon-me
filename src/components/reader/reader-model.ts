@@ -66,7 +66,7 @@ export function showsText(face: ReaderFace): boolean {
 }
 
 /**
- * 自动朗读（设置 · 阅读偏好里的那一条）在第 opening 个跨页上该念哪一屏。
+ * 自动朗读（阅读器里那颗「▶ 自动朗读」）在第 opening 个跨页上该念哪一屏。
  *
  * 三个答案，两端各占一头：
  * · `begin` —— 封面：这一屏不是页，没什么可念的，而"从头念"要从第 1 屏起。

@@ -197,8 +197,21 @@ await new Promise((r) => (ws.onopen = r))
 
 let id = 0
 const pending = new Map()
-/** 判据 7d/7e 要用的取图账（只收首页那五张 `/highlights/*.webp`，其余一律不记） */
-const hlReqs = []
+/** 判据 7d/7e 要用的取图账（只收首页那五张 `/highlights/*.webp`，其余一律不记）
+ *
+ *  ★ 每一条都记下 `loaderId` —— 它是**发起这条请求的那一份文档**。
+ *    2026-12-08 补的：7d 在 390×844 上连着两趟报「请求 7 次 / 不同 URL 5 个」，
+ *    而 360×640 / 412×915 都是 5/5。查下来是**上一份文档的账串进了这一份**：
+ *    判据 7 的第一档要把视口从 1440×900 切成 390×844，切的那一刻旧页面还在
+ *    （`display: none` 收起来的）轮播里排图，两张图因此被排进懒加载余量、发了请求；
+ *    而 CDP 事件是**异步**到的，它们落在 `hlReqs.length = 0` 之后、导航之前。
+ *    于是同一个 URL 被数了两次，`preReqs` 也从 2 变成 4。
+ *    （复现：`.out/probe-7d.mjs` —— 1440 上先加载一次首页、再切 390 导航，7/5；
+ *    直接开 390 导航，5/5。差别只有那一次 resize。）
+ *    账按文档分栏之后，"这一趟取了哪些图"问的是**这一份文档**，与上一份无关。 */
+const hlReqs = [] // { name, loaderId }
+/** 首页那一份文档的 loaderId（从它的 Document 请求上取） */
+let hlDocLoader = null
 /**
  * 判据 7f/7g 要用的取图账：首屏那 12 张封面（`/art/*.webp`）。
  *
@@ -206,13 +219,18 @@ const hlReqs = []
  *   手机上**一个 `/art/` 请求都不该有**（环不演，12 张共 2.8 MB 白下是纯浪费），
  *   桌面上**12 张一个不少**（那是首屏的 LCP，环还在）。
  *   ★ 只量 `/art/` 而不是"所有图"：书页是 CSS 背景、朗读是 mp3，各有各的账。
+ *   ★ 它不按文档分栏：7f 只问"12 个 URL 取全没有"（去重之后），多出来的重复
+ *     数不进任何判据 —— 见上面 `hlReqs` 那条账。
  */
 const artReqs = []
 ws.onmessage = (event) => {
   const msg = JSON.parse(event.data)
   if (msg.method === 'Network.requestWillBeSent') {
-    const u = msg.params.request.url
-    if (/\/highlights\/[^/]+\.webp/.test(u)) hlReqs.push(u.split('/').pop())
+    const p = msg.params
+    const u = p.request.url
+    if (p.type === 'Document') hlDocLoader = p.loaderId
+    if (/\/highlights\/[^/]+\.webp/.test(u))
+      hlReqs.push({ name: u.split('/').pop(), loaderId: p.loaderId })
     if (/\/art\/[^/]+\.webp/.test(u)) artReqs.push(u.split('/').pop())
   }
   if (msg.id && pending.has(msg.id)) {
@@ -434,6 +452,10 @@ for (const vp of VIEWPORTS) {
  *   书一变形、或者控件忘了带上 `max-width: 100%`，页码就会从页边探出去压到书上。
  *   ★ 它同时报「量到几个」：**一个都没量到 = 不过**（空集通过是这一支最容易被骗的
  *     地方，与判据 5 同一条账）。量到的至少要 3 个：两颗翻页钮 + 页码。
+ *   ★ 2026-12-08 补进「整本朗读」那颗耳机钮：它原来**不在**这个选择器里，
+ *     而它恰恰是新一轮里唯一一个从网格外摆进来的控件 —— 640×360 上 `right: 8px`
+ *     让 44px 的钮左沿落到 588、书右沿 588.5，0.5px 压进书里，这一条**看不见**。
+ *     现在量 6 个（两颗翻页钮、页码、朗读药丸、全屏、耳机钮）。
  * ══════════════════════════════════════════════════════════════════════════ */
 console.log('\n── 判据 2 · 横屏把书铺开（竖屏对照）──')
 const STAGE = '.blr__stage, .reader__stage'
@@ -453,7 +475,8 @@ const railOverlap = async () =>
     const b = s.getBoundingClientRect()
     const sel =
       '.blr__btn--prev, .blr__btn--next, .blr__readout, .blr__audio, .fullscreen-button, ' +
-      '.reader__btn--prev, .reader__btn--next, .reader__readout, .reader__audio'
+      '.reader__btn--prev, .reader__btn--next, .reader__readout, .reader__audio, ' +
+      '.reader__listen-toggle'
     const items = [...document.querySelectorAll(sel)].filter((el) => {
       const r = el.getBoundingClientRect()
       return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none'
@@ -682,7 +705,11 @@ for (const vp of [VIEWPORTS[0], VIEWPORTS[3]]) {
   await viewport(vp)
   for (const [path, label, sel] of [
     [`/booklist/${KEY}`, '样书阅读器', '.blr__btn, .blr__audio, .fullscreen-button'],
-    [`/reader/${BOOK}`, '独读版阅读器', '.reader__btn, .reader__audio, .fullscreen-button'],
+    [
+      `/reader/${BOOK}`,
+      '独读版阅读器',
+      '.reader__btn, .reader__audio, .fullscreen-button, .reader__listen-toggle',
+    ],
     ['/home', '工作台底栏与顶栏', '.shell__nav .shell__link, .shell__bar a, .shell__bar button'],
     // ★ 书架那一行的按钮：`制作为绘本` / `删除` 在手机上原来是 30px 高。
     //   没登录时它们不存在 —— 那时 n=0，下一条会把"一个都没量到"判成**不过**，
@@ -1008,9 +1035,12 @@ for (const vp of PHONE7) {
      （清缓存只影响这一条：它在判据 1~6 之后跑。） */
   hlReqs.length = 0
   artReqs.length = 0
+  /* 上一份文档的 loaderId 也要清：不清的话，旧文档那两条**晚到**的请求
+     会落进下面 `hlDocLoader` 的判据里（见 `hlReqs` 那条注释）。 */
+  hlDocLoader = null
   await send('Network.clearBrowserCache')
   await go('/')
-  const preReqs = hlReqs.length
+  const preReqs = hlReqs.filter((r) => r.loaderId === hlDocLoader).length
 
   /* —— 7a —— */
   const m = await evaluate(HERO7)
@@ -1116,13 +1146,19 @@ for (const vp of PHONE7) {
        跟着首次加载一起取 —— 原来那条"滚到这一节之前 0 次请求"是**照三节那一版的
        页面高度标定的**，形状一换它就红，而红的不是设计（页面短了，图更早进余量，
        那是好事）。留下的是真正想钉的那件事：**五张各下一次、不重复下载**。 */
-  const all = hlReqs.slice()
+  /* ★ 只数**这一份文档**发起的请求（`loaderId` 对上首页那份 Document）：
+     视口从 1440 切到 390 时，旧页面自己也会取两张图 —— 那是上一份文档的账。
+     丢掉的条数照实报出来：它是"账按文档分栏"这件事的指纹，不是被藏起来的失败。 */
+  const mine = hlReqs.filter((r) => r.loaderId === hlDocLoader).map((r) => r.name)
+  const stale = hlReqs.length - mine.length
+  const all = mine
   const distinct = [...new Set(all)]
   check(
     `${vp.name} · 7d 那五张图各下一次（共 ${all.length} 次 / ${distinct.length} 个 URL）`,
     distinct.length === 5 && all.length === 5 && hl2.imgsDone === 5,
     `请求 ${all.length} 次 / 不同 URL ${distinct.length} 个（要 5 与 5）· 完成 ${hl2.imgsDone}/${hl2.imgsTotal}` +
-      ` · 首次加载时就取了 ${preReqs} 张（两节之后的余量）`,
+      ` · 首次加载时就取了 ${preReqs} 张（两节之后的余量）` +
+      (stale ? ` · 丢掉上一份文档的 ${stale} 次（resize 之后旧页面还在排图）` : ''),
   )
   await shoot(`home-hl-${vp.name.replace('×', 'x')}`)
 }

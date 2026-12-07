@@ -733,8 +733,13 @@ body {
      这一档里 `.reader-page__back` 是**一颗 44px 的圆钮**（上面那段解释了为什么），
      多一个孩子会在书面上多压一颗钮；而且这一屏的产物是 A4 横向的纸，
      在手机上存成 PDF 之后再去找一台打印机，不如回桌面做。
-     ★ 少的是**这一档的入口**，不是这个功能：地址 `/print/<书号>` 在手机上照样打得开。 */
-  .reader-page__print {
+     ★ 少的是**这一档的入口**，不是这个功能：地址 `/print/<书号>` 在手机上照样打得开。
+     ★ 2026-12-07：选择器补上面那层 `.reader-page__back`。原来只写 `.reader-page__print`
+       （0,1,0），而同一块里 `.reader-page__back a`（0,1,1）设了 `display: inline-flex`
+       —— 同属性、对方权重高，这条 `display: none` 一直没生效。症状是横屏左上角
+       并排两颗 44px 圆钮（量到的 `<nav>` 宽 104 = 44 + 16 gap + 44），而不是一颗。
+       补完之后 `<nav>` 只剩返回那一颗，左上角那条页边留给「只听」播放条。 */
+  .reader-page__back .reader-page__print {
     display: none;
   }
 
