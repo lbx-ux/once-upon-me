@@ -31,11 +31,11 @@
  * 注册到客户端见 `mcp/README.md`。
  */
 
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { arg, readEnv } from '../scripts/env.mts'
 import { createUserStore, userSliceRoot } from '../src/lib/asset-scope.ts'
-import { assetRoot } from '../src/lib/books-runtime.ts'
+import { LEASE_DIR, assetRoot, createDiskRunLeases } from '../src/lib/books-runtime.ts'
 import { listChildItems } from '../src/lib/children-list.ts'
 import { createProviders, loadManifest } from '../src/lib/engine/index.ts'
 import { createReplayImage, createReplayText } from '../src/lib/engine/providers/replay.ts'
@@ -149,6 +149,13 @@ async function main(): Promise<void> {
     userId,
     store,
     log,
+    /**
+     * ★ 租约必须是**磁盘上的那一份**，而且目录要照这个进程自己的 `root` 来
+     *   （2026-12-08）。工具层不能自己去问 `assetRoot()`：`--asset-root` 没有
+     *   写回 `process.env`，那样两边的锁会落在不同目录，整条"两个进程只花一次"
+     *   的保证就没了。`createDiskRunLeases` 的理由写在那边的注释里。
+     */
+    leases: createDiskRunLeases(join(root, LEASE_DIR)),
     mode,
     providers,
     credits,

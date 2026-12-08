@@ -128,7 +128,7 @@ export async function POST(
 
   // 租约按人记（`runKeyOf`）：整本在跑的时候挡住的是同一个账号的那一次重画
   const runKey = runKeyOf(guard.session.userId, bookId)
-  if (!tryStartRun(runKey)) {
+  if (!(await tryStartRun(runKey))) {
     return jsonError(409, 'book-busy', '这本书正在忙（整本生成或另一页重做中），等它完再说')
   }
 
@@ -136,7 +136,7 @@ export async function POST(
   try {
     providers = await createProviders({ env: serverEnv(), mode: 'live', assetRoot: root, store })
   } catch (err) {
-    finishRun(runKey)
+    await finishRun(runKey)
     const failure = userFailureOf(err)
     return Response.json(
       { code: failure.code, message: failure.message, retryable: failure.retryable },
@@ -197,7 +197,7 @@ export async function POST(
           retryable: failure.retryable,
         })
       } finally {
-        finishRun(runKey)
+        await finishRun(runKey)
         try {
           controller.close()
         } catch {

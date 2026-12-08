@@ -118,7 +118,7 @@ export async function POST(
   const request = storyRequestOf(draft.input, card)
 
   const runKey = runKeyOf(guard.session.userId, bookId)
-  if (!tryStartRun(runKey)) {
+  if (!(await tryStartRun(runKey))) {
     return jsonError(409, 'book-busy', '这一本正在做，等它跑完再重写')
   }
 
@@ -131,7 +131,7 @@ export async function POST(
       store,
     })
   } catch (err) {
-    finishRun(runKey)
+    await finishRun(runKey)
     const failure = userFailureOf(err)
     return jsonError(failure.status, failure.code, failure.message)
   }
@@ -152,7 +152,7 @@ export async function POST(
   try {
     await log.truncate(bookId)
   } catch (err) {
-    finishRun(runKey)
+    await finishRun(runKey)
     return jsonError(500, 'asset-write-failed', err instanceof Error ? err.message : String(err))
   }
 
@@ -254,7 +254,7 @@ export async function POST(
           retryable: failure.retryable,
         })
       } finally {
-        finishRun(runKey)
+        await finishRun(runKey)
         try {
           controller.close()
         } catch {

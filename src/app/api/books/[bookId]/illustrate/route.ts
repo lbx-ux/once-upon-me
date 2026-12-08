@@ -140,7 +140,7 @@ export async function POST(
 
   // 租约按人记（`runKeyOf`）：画这一本的"在跑"只该挡住同一个账号的第二次点
   const runKey = runKeyOf(guard.session.userId, bookId)
-  if (!tryStartRun(runKey)) {
+  if (!(await tryStartRun(runKey))) {
     /* ★ 2026-10-17 改了文案：原来只说"等它画完再点"，而用户实测撞上的正是这一句
        ——他点完画、退出、从书架点回来（那时候这一本还没有 `book.json`），
        屏幕上是闸门 + 这句错话，看不到画到哪儿了。现在告诉他出口在哪：
@@ -158,7 +158,7 @@ export async function POST(
   try {
     providers = await createProviders({ env: serverEnv(), mode: 'live', assetRoot: root, store })
   } catch (err) {
-    finishRun(runKey)
+    await finishRun(runKey)
     const failure = userFailureOf(err)
     return jsonError(failure.status, failure.code, failure.message)
   }
@@ -209,7 +209,7 @@ export async function POST(
 
     const spent = await spendOne(token, bookId)
     if (!spent.ok) {
-      finishRun(runKey)
+      await finishRun(runKey)
       // `status: 0` 是"后端没通"（见 `lib/auth/response.ts`），归到 503
       return jsonError(spent.status >= 400 ? spent.status : 503, spent.code, spent.message)
     }
@@ -224,7 +224,7 @@ export async function POST(
     try {
       await writeStory(store, next)
     } catch (err) {
-      finishRun(runKey)
+      await finishRun(runKey)
       // ★ 已经扣过了：写盘失败意味着这一轮一页都不会画，退回去
       await refundOne(token, bookId).catch(() => undefined)
       const failure = userFailureOf(err)
@@ -359,7 +359,7 @@ export async function POST(
           retryable: failure.retryable,
         })
       } finally {
-        finishRun(runKey)
+        await finishRun(runKey)
         try {
           controller.close()
         } catch {

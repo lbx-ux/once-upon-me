@@ -128,6 +128,14 @@ export type { RetrievalProvenance, RetrievedChunkRef }
 export type { EngineEvent, EngineEventPayload } from './events.ts'
 export { STAGE_LABELS, describeEvent, isDisplayable, maxSeqOf } from './events.ts'
 export { buildTree, choicePagesOf, linearOrder, pathOf } from './tree.ts'
+/**
+ * 故事闸门的两个纯函数（2026-12-08，MCP 写工具补的）。
+ *
+ * `edit_page` 改完一页之后要在**落盘之前**把那一版过一遍闸，用的是 `illustrateBook`
+ * 里同一份条款、同一个 `reviewStory`——理由见那边"闸要放在第一张图之前"那一大段：
+ * 这里离第一张图更远，而 MCP 那条路上改字的不是家长本人，是另一个模型。
+ */
+export { reviewProblemText, reviewStory }
 export {
   ANCHOR_LABELS,
   ANCHOR_SLOTS,
@@ -1104,8 +1112,12 @@ export async function rerunNarration(request: PageRerunRequest, deps: RerunDeps)
  *
  * 再发一条 `book-ready` 不是多余：重放这一串日志的人（刷新、书架点「继续做」）要能在
  * 重做之后仍然读到"这本书是完整的"。
+ *
+ * ★ 2026-12-08 起导出（MCP 的 `edit_page` 要用）：只改正文、不动图的那条路（这一页
+ *   本来就没有录音）与 `rerunNarration` 收尾走的是同一份写盘与同一条 `book-ready`。
+ *   MCP 那边自己 `putJson` 一遍的话，两份清单迟早会在 `cardDigest` 或事件形状上漂开。
  */
-async function saveRerun(
+export async function saveRerun(
   book: Book,
   card: CharacterCard,
   providers: ProviderBundle,

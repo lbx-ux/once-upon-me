@@ -1,5 +1,5 @@
 /**
- * tools.test.ts —— 七条工具的单测
+ * tools.test.ts —— 九条工具的单测
  *
  * 这一组用例盯的是模型会读到的那句话，因为这一层唯一的产出就是它。
  * 所以判据落在两处：
@@ -21,7 +21,10 @@ import { describe, expect, it } from 'vitest'
 import { createToolRuntime, type ToolContext } from './tools.ts'
 import type { CreditPort } from './credit-port.ts'
 import { createMemoryStore } from '../engine/providers/stores.ts'
+import { createMemoryLeaseStore, createRunLeases } from '../run-lease.ts'
 import { createCardStore, buildTree } from '../engine/index.ts'
+import type { Book, Illustration } from '../engine/index.ts'
+import { runKeyOf } from '../books-runtime.ts'
 import { createEventFactory, describeEvent, type EngineEvent } from '../engine/events.ts'
 import { storyDigestOf, writeProgress } from '../book-progress.ts'
 import { INJECTION_PHRASES } from '../rag/prompt.ts'
@@ -39,6 +42,17 @@ import type {
 } from '../engine/providers/types.ts'
 
 /* 夹具 */
+
+/**
+ * 一份租约账。这一组用例全在同一个进程里，内存实现就够——真文件那一档在
+ * `run-lease.test.ts` 里单独测。
+ *
+ * ★ 每一份 `ToolContext` 给**新的**一个：共用的话，一条用例忘还租约会把下一条
+ *   挡在"这本书正在生成中"上，而症状是"随执行顺序红绿"。
+ */
+function memoryLeases() {
+  return createRunLeases(createMemoryLeaseStore())
+}
 
 const CHILD: ChildProfile = {
   childId: 'xiaoman',
@@ -208,6 +222,7 @@ async function fixture(
   const ctx: ToolContext = {
     children: async () => options.children ?? [childItem()],
     userId: '1',
+    leases: memoryLeases(),
     store,
     log,
     mode: 'offline',
@@ -230,7 +245,7 @@ async function call(
 /* 工具的对外形状 */
 
 describe('tools/list 的形状', () => {
-  it('七条，名字与计划表那张草图对得上（草图四条 + 补的三条读的）', async () => {
+  it('九条：四条读的、三条动手的、两条改的（2026-12-08 加的写工具）', async () => {
     const fx = await fixture()
     const names = createToolRuntime(fx.ctx)
       .specs()
@@ -243,6 +258,8 @@ describe('tools/list 的形状', () => {
       'book_status',
       'plan_book',
       'illustrate_book',
+      'edit_page',
+      'rerun_illustration',
     ])
   })
 
@@ -515,6 +532,7 @@ describe('plan_book', () => {
       ctx: {
         children: async () => [childItem()],
         userId: '1',
+        leases: memoryLeases(),
         store,
         log,
         mode: 'offline',
@@ -556,6 +574,7 @@ describe('plan_book', () => {
     const ctx: ToolContext = {
       children: async () => [childItem()],
       userId: '1',
+      leases: memoryLeases(),
       store,
       log,
       mode: 'stub',
@@ -589,6 +608,7 @@ describe('plan_book', () => {
     const ctx: ToolContext = {
       children: async () => [childItem()],
       userId: '1',
+      leases: memoryLeases(),
       store,
       log,
       mode: 'stub',
@@ -620,6 +640,7 @@ describe('plan_book', () => {
     const ctx: ToolContext = {
       children: async () => [childItem()],
       userId: '1',
+      leases: memoryLeases(),
       store,
       log,
       mode: 'offline',
@@ -669,6 +690,7 @@ describe('illustrate_book', () => {
     const ctx: ToolContext = {
       children: async () => [childItem()],
       userId: '1',
+      leases: memoryLeases(),
       store,
       log,
       mode: 'offline',
@@ -753,6 +775,7 @@ describe('illustrate_book · 额度那一关', () => {
     const ctx: ToolContext = {
       children: async () => [childItem()],
       userId: '1',
+      leases: memoryLeases(),
       store,
       log,
       mode: opts.mode ?? 'live',
@@ -940,5 +963,327 @@ describe('illustrate_book · 额度那一关', () => {
     )
     expect(spends).toHaveLength(0)
     expect(refunds).toHaveLength(0)
+  })
+})
+
+/* 改与重画：两条写工具（2026-12-08，国赛工单 4） */
+
+/** 有卡、有替身供应商的一份上下文：编故事、改故事、重画都要它 */
+async function painterFixture(): Promise<Fixture> {
+  const store = createMemoryStore()
+  await createCardStore(store).save(CARD)
+  // 参考图的字节要在：`rerunPage` 没有它就当场拒（"没有参考图就没有锁脸与比对"）——
+  //   那是对的判据，所以重画那一组必须把它摆上
+  await store.put({
+    path: CARD.reference.path,
+    bytes: new Uint8Array([1, 2, 3, 4]),
+    mime: 'image/png',
+  })
+  const { log } = memoryLog()
+  const ctx: ToolContext = {
+    children: async () => [childItem()],
+    userId: '1',
+    leases: memoryLeases(),
+    store,
+    log,
+    mode: 'offline',
+    providers: fakeProviders(store),
+    now: () => 1_760_000_000_000,
+  }
+  return { ctx, store, log }
+}
+
+/** 编一本三页的独读版，回书号 */
+async function planThreePages(fx: Fixture): Promise<string> {
+  const { text, isError } = await call(fx, 'plan_book', {
+    child: 'xiaoman',
+    theme: '恐龙',
+    form: 'solo',
+    pages: 3,
+  })
+  expect(isError).toBe(false)
+  const bookId = /书号 (\S+?)，/.exec(text)?.[1] ?? ''
+  expect(bookId).not.toBe('')
+  return bookId
+}
+
+/** `read_book` 打出来的那一版指纹（写工具要带的就是它） */
+async function digestOfRead(fx: Fixture, bookId: string): Promise<string> {
+  const { text } = await call(fx, 'read_book', { bookId })
+  const digest = /故事指纹：([0-9a-f]{12})/.exec(text)?.[1] ?? ''
+  expect(digest).toHaveLength(12)
+  return digest
+}
+
+function illustrationOf(pageNo: number, attempt = 1): Illustration {
+  return {
+    pageNo,
+    attempt,
+    asset: {
+      path: `books/fixture/page-${pageNo}.png`,
+      digest: 'aaaaaaaaaaaa',
+      bytes: 4,
+      mime: 'image/png',
+    },
+    provenance: {
+      modelId: 'fake-image',
+      promptVersion: 'page@v9',
+      cardRevision: CARD.revision,
+      generatedAt: 0,
+    },
+    needsHumanReview: false,
+  }
+}
+
+/**
+ * 把这一本标成"已经画完"：`story.json` 不动，按它建树写一份 `book.json`
+ * （与引擎收尾那一份同形：真的树 + 只有被点名那几页有图）。
+ */
+async function markDrawn(
+  fx: Fixture,
+  bookId: string,
+  drawnPages: readonly number[] = [],
+): Promise<Book> {
+  const draft = await readStory(fx.store, bookId)
+  if (!draft) throw new Error('夹具：story.json 没写出来')
+  const built = buildTree(draft.input.form, draft.doc.title, draft.doc.nodes)
+  if (!built.ok) {
+    throw new Error(`夹具：故事建不成树（${built.problems.map((one) => one.message).join('；')}）`)
+  }
+  const book: Book = {
+    bookId,
+    cardId: draft.input.cardId,
+    cardRevision: draft.input.cardRevision,
+    form: draft.input.form,
+    tree: built.tree,
+    illustrations: drawnPages.map((pageNo) => illustrationOf(pageNo)),
+    errors: [],
+    narrations: [],
+    createdAt: 0,
+    stats: {
+      elapsedMs: 0,
+      imageCalls: drawnPages.length,
+      firstPassCount: drawnPages.length,
+      redrawCount: 0,
+      totalCostCny: 0,
+      nodesPlanned: built.tree.nodes.length,
+      nodesGenerated: drawnPages.length,
+    },
+  }
+  await fx.store.putJson({ path: `books/${bookId}/book.json`, value: book })
+  return book
+}
+
+describe('edit_page', () => {
+  it('还没画：改的是故事稿，回新指纹，读回来就是新句子', async () => {
+    const fx = await painterFixture()
+    const bookId = await planThreePages(fx)
+    const digest = await digestOfRead(fx, bookId)
+
+    const { text, isError } = await call(fx, 'edit_page', {
+      bookId,
+      pageNo: 1,
+      expectedStoryDigest: digest,
+      body: ['雨停了，窗帘上只剩一滴水。'],
+    })
+    expect(isError).toBe(false)
+    expect(text).toContain('故事稿')
+    const fresh = /新指纹：([0-9a-f]{12})/.exec(text)?.[1] ?? ''
+    expect(fresh).toHaveLength(12)
+    expect(fresh).not.toBe(digest)
+
+    // 判据落在读回来的那一面：文案说改了，`read_book` 也得是新的
+    const read = await call(fx, 'read_book', { bookId })
+    expect(read.text).toContain('雨停了，窗帘上只剩一滴水。')
+    expect(await digestOfRead(fx, bookId)).toBe(fresh)
+  })
+
+  it('★ 带的是旧指纹 → 拒，story.json 一个字节都不动', async () => {
+    const fx = await painterFixture()
+    const bookId = await planThreePages(fx)
+    const path = storyPathOf(bookId)
+    const before = await fx.store.read(path)
+
+    const { text, isError } = await call(fx, 'edit_page', {
+      bookId,
+      pageNo: 1,
+      expectedStoryDigest: '000000000000',
+      body: ['拿旧稿覆盖一句。'],
+    })
+    expect(isError).toBe(true)
+    expect(text).toContain('已经被改过了')
+    expect(text).toContain('什么都没写')
+    expect(await fx.store.read(path)).toEqual(before)
+  })
+
+  it('改完过不了内容闸门 → 拒，写盘一步都不走', async () => {
+    const fx = await painterFixture()
+    const bookId = await planThreePages(fx)
+    const digest = await digestOfRead(fx, bookId)
+    const path = storyPathOf(bookId)
+    const before = await fx.store.read(path)
+
+    const { text, isError } = await call(fx, 'edit_page', {
+      bookId,
+      pageNo: 1,
+      expectedStoryDigest: digest,
+      body: ['他掏出打火机，点燃了窗帘。'],
+    })
+    expect(isError).toBe(true)
+    expect(text).toContain('没过内容闸门')
+    expect(text).toContain('没有写盘')
+    expect(await fx.store.read(path)).toEqual(before)
+  })
+
+  it('画到一半的断点在盘上 → 拒（不然那几页作废、额度也补不回来）', async () => {
+    const fx = await painterFixture()
+    const bookId = await planThreePages(fx)
+    const digest = await digestOfRead(fx, bookId)
+    await writeProgress(fx.store, bookId, {
+      digest,
+      illustrations: [illustrationOf(1)],
+      cover: null,
+      narrations: [],
+    })
+    const path = storyPathOf(bookId)
+    const before = await fx.store.read(path)
+
+    const { text, isError } = await call(fx, 'edit_page', {
+      bookId,
+      pageNo: 2,
+      expectedStoryDigest: digest,
+      body: ['换一句。'],
+    })
+    expect(isError).toBe(true)
+    expect(text).toContain('画到一半')
+    expect(await fx.store.read(path)).toEqual(before)
+  })
+
+  it('已经画出来的那一页：画面字段拒，正文照改（书与稿一起）', async () => {
+    const fx = await painterFixture()
+    const bookId = await planThreePages(fx)
+    await markDrawn(fx, bookId, [1])
+    const digest = await digestOfRead(fx, bookId)
+    const bookPath = `books/${bookId}/book.json`
+    const before = await fx.store.read(bookPath)
+
+    const refused = await call(fx, 'edit_page', {
+      bookId,
+      pageNo: 1,
+      expectedStoryDigest: digest,
+      imagePrompt: '恐龙在雪地里跑，整片背景换成白色',
+    })
+    expect(refused.isError).toBe(true)
+    expect(refused.text).toContain('已经画出来了')
+    expect(await fx.store.read(bookPath)).toEqual(before)
+
+    const changed = await call(fx, 'edit_page', {
+      bookId,
+      pageNo: 1,
+      expectedStoryDigest: digest,
+      body: ['新的第一句。'],
+    })
+    expect(changed.isError).toBe(false)
+    expect(changed.text).toContain('没有正文录音')
+
+    // 两处都要改：只写书的话，下一次 read_book 还是旧句子
+    const draft = await readStory(fx.store, bookId)
+    expect(draft?.doc.nodes[0]?.body).toEqual(['新的第一句。'])
+    const drawn = await fx.store.readJson<Book>(bookPath)
+    expect(drawn?.tree.nodes[0]?.body).toEqual(['新的第一句。'])
+  })
+
+  it('这本书正被占着 → 拒，并指着 book_status', async () => {
+    const fx = await painterFixture()
+    const bookId = await planThreePages(fx)
+    const digest = await digestOfRead(fx, bookId)
+    const key = runKeyOf('1', bookId)
+    expect(await fx.ctx.leases.acquire(key)).toBe(true)
+    try {
+      const { text, isError } = await call(fx, 'edit_page', {
+        bookId,
+        pageNo: 1,
+        expectedStoryDigest: digest,
+        body: ['插队写一句。'],
+      })
+      expect(isError).toBe(true)
+      expect(text).toContain('正在忙')
+      expect(text).toContain('book_status')
+    } finally {
+      await fx.ctx.leases.release(key)
+    }
+  })
+})
+
+describe('rerun_illustration', () => {
+  it('没有成品 → 拒，并说清该走 illustrate_book', async () => {
+    const fx = await painterFixture()
+    const bookId = await planThreePages(fx)
+    const digest = await digestOfRead(fx, bookId)
+
+    const { text, isError } = await call(fx, 'rerun_illustration', {
+      bookId,
+      pageNo: 1,
+      expectedStoryDigest: digest,
+    })
+    expect(isError).toBe(true)
+    expect(text).toContain('illustrate_book')
+  })
+
+  it('★ 指纹对不上 → 拒，而且一次供应商都没碰', async () => {
+    const fx = await painterFixture()
+    const bookId = await planThreePages(fx)
+    await markDrawn(fx, bookId, [1])
+    // 一碰就炸：这条要是走到了出图，测试会直接红在"internal error"上
+    fx.ctx.providers = explodingProviders()
+
+    const { text, isError } = await call(fx, 'rerun_illustration', {
+      bookId,
+      pageNo: 1,
+      expectedStoryDigest: '000000000000',
+    })
+    expect(isError).toBe(true)
+    expect(text).toContain('额度也没动')
+  })
+
+  it('重画一页：书里那一页换成新图，故事指纹不动', async () => {
+    const fx = await painterFixture()
+    const bookId = await planThreePages(fx)
+    const drawn = await markDrawn(fx, bookId, [1])
+    const digest = await digestOfRead(fx, bookId)
+
+    const { text, isError } = await call(fx, 'rerun_illustration', {
+      bookId,
+      pageNo: 2,
+      expectedStoryDigest: digest,
+      fixNote: '恐龙画得太凶了',
+    })
+    expect(isError).toBe(false)
+    expect(text).toContain('第 2 页重画完了')
+    expect(text).toContain(`指纹还是 ${digest}`)
+
+    const book = await fx.store.readJson<Book>(`books/${bookId}/book.json`)
+    expect(book?.illustrations.some((one) => one.pageNo === 2)).toBe(true)
+    // 故事那一半不许被这张图带着动
+    expect(book?.tree).toEqual(drawn.tree)
+  })
+})
+
+/* 写工具的元信息：描述里必须把"会花什么"与"要带什么"说清 */
+
+describe('写工具的说明', () => {
+  it('两条都要求带指纹；重画那条自己说清会再出一次图', async () => {
+    const fx = await fixture()
+    const specs = createToolRuntime(fx.ctx).specs()
+    const edit = specs.find((one) => one.name === 'edit_page')
+    const rerun = specs.find((one) => one.name === 'rerun_illustration')
+    expect(edit).toBeDefined()
+    expect(rerun).toBeDefined()
+    for (const spec of [edit, rerun]) {
+      const schema = spec?.inputSchema as { required?: unknown }
+      expect(schema.required).toContain('expectedStoryDigest')
+    }
+    // 花钱的那条要自己说出来：模型据此决定先问一句
+    expect(rerun?.description).toContain('要花钱')
   })
 })

@@ -51,7 +51,7 @@ export async function GET(
     ...events.map((event): BookStreamFrame => ({ kind: 'engine', event })),
     {
       kind: 'status',
-      running: isRunning(runKeyOf(guard.session.userId, bookId)),
+      running: await isRunning(runKeyOf(guard.session.userId, bookId)),
       bookReady: await bookExists(store, bookId),
       skippedLines: skipped,
       // 书号在同一帧上（2026-10-17）：这一条路的调用方本来就有它（URL 里），

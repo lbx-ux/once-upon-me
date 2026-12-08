@@ -275,7 +275,7 @@ async function main(): Promise<void> {
 
   const listed = await client.request('tools/list')
   const tools = ((listed.result?.['tools'] as Json[]) ?? []).map((one) => one['name'])
-  check('tools/list', tools.length === 7, `${tools.length} 条：${tools.join(' / ')}`)
+  check('tools/list', tools.length === 9, `${tools.length} 条：${tools.join(' / ')}`)
 
   const children = await client.request('tools/call', { name: 'list_children', arguments: {} })
   const childrenText = textOf(children)

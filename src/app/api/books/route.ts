@@ -258,7 +258,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
 
   // 同一本书不许两轮同时跑：书号一样 = 目录一样，两份日志会交叉写入
-  if (!tryStartRun(runKey)) {
+  if (!(await tryStartRun(runKey))) {
     return jsonError(409, 'book-busy', '这本书正在生成中——等它跑完再点，或者改一个主题再试', {
       bookId,
     })
@@ -276,7 +276,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       store,
     })
   } catch (err) {
-    finishRun(runKey)
+    await finishRun(runKey)
     const failure = userFailureOf(err)
     return jsonError(failure.status, failure.code, failure.message, {
       retryable: failure.retryable,
@@ -301,7 +301,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   try {
     await log.truncate(bookId)
   } catch (err) {
-    finishRun(runKey)
+    await finishRun(runKey)
     return jsonError(500, 'asset-write-failed', err instanceof Error ? err.message : String(err))
   }
 
@@ -412,7 +412,7 @@ export async function POST(req: NextRequest): Promise<Response> {
           retryable: failure.retryable,
         })
       } finally {
-        finishRun(runKey)
+        await finishRun(runKey)
         try {
           controller.close()
         } catch {

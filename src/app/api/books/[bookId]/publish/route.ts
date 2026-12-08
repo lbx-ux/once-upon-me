@@ -60,7 +60,7 @@ export async function POST(
    * 发布本身很快，占着租约的这段时间对用户不可见；画着的时候来发布就拿到 409。
    */
   const runKey = runKeyOf(guard.session.userId, bookId)
-  if (!tryStartRun(runKey)) {
+  if (!(await tryStartRun(runKey))) {
     return Response.json(
       {
         code: 'book-busy',
@@ -73,7 +73,7 @@ export async function POST(
   try {
     return await publishLocked(bookId, guard.session.userId)
   } finally {
-    finishRun(runKey)
+    await finishRun(runKey)
   }
 }
 

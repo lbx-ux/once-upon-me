@@ -5265,3 +5265,80 @@ ID3v2（10 字节头 + 81 字节标签，`mp3.ts` 与实测对得上）。原样
 `src/app/api/books/[bookId]/export/`、`scripts/chk-offline-export.mjs`，以及
 `ShareDialog.tsx` 里那颗下载与 `share-dialog.css` 那组 `.share__download`。`flip.ts` /
 `reader-model.ts` 搬到 `lib/book/` 本来就是为了它，留着不动。
+
+### 两个进程只有一个人能开画：租约落在盘上（2026-12-08）
+
+「这本书现在有没有人在跑」原来是两本进程内的账：`books-runtime.ts` 的 `globalThis` 集合，
+和 `mcp/tools.ts` 自己的一个 `Map`。Next 与 MCP server 是两个 node 进程，两本账互相看不见。
+同一本书从两头同时点「开画」的坏法很具体：**额度扣两次**，`events.jsonl` 被两轮事件交叉写入，
+后收尾的那一轮把 `book.json` 覆盖掉——而两边的代码各自看都是对的。
+
+**1. 锁是一个文件，不是一个库。** 键是 `runKeyOf(userId, bookId)`（锁的名字里带主人：
+两个账号给同名孩子配同一个主题会推出同一个书号，不带这一截，甲在跑时乙会收到一句关于
+别人的书的 409）。文件名取键的 sha256 前 24 位，落在 `<资产根>/.leases/`——那是**运行状态**，
+不是用户资产，所以不跟着 `u/<id>/` 走（否则导出、备份、`check-family-data` 都会看见它）。
+
+占位是 `open(path,'wx')`（O_CREAT|O_EXCL），不是「先读再写」：后者在「读的时候没人、
+写的时候有人」那一瞬两方都会以为占到了，EXCL 创建是内核保证的原子性。接管一把过期的钉子是
+`rename` 挪走再建，不是 `unlink`：两个人同时判定过期时只有一个人挪得动；挪完还要回头读一眼
+**挪的是不是刚才判定过期的那一把**，如果这中间别人已经接管并建了新锁（ABA），就还回去、
+这一轮不抢。
+
+心跳 10 秒，90 秒没动静算没了（TTL 是心跳的 9 倍）。心跳计时器 `unref()`：不许让一条心跳
+把脚本或 vitest 留在那里。
+
+**2. 拿锁在扣额度之前。** `illustrate_book` 的顺序是「看完所有前置 → 拿锁 → 扣额度 → 开画」。
+拿不到就一页不画、一分不扣，回一句「正在忙」。交后台成功之后租约由后台的 `finally` 还；
+交不出去（后面任何一步抛了）就在工具那一层的 `finally` 还——不还的话这本书要锁到进程退出
+或 90 秒 TTL。`plan_book` 也拿同一把锁：重编一版会 `truncate` 日志、重写 `story.json`，
+这一本正被另一条路画着的时候这么干，画完的 `book.json` 会来自旧那棵树，而日志里那一段
+过程已经被抹掉——两边各自看都对，合起来是一本错书。
+
+**3. ★ MCP 的 `--asset-root` 没有写回 `process.env`。** 所以 `tools.ts` **不许**自己调
+`assetRoot()`：那样它拿到 `.out/web`，而它的 store 读的是命令行给的那个目录，两边的锁落在
+不同地方——症状与这次要修的洞一模一样。租约由入口注入
+（`createDiskRunLeases(join(root, LEASE_DIR))`），工具层只收一个 `RunLeases`。
+这条有判别力的量具：探针第 2 格让一个**外部进程**占住 `<root>/.leases` 里那把锁，
+真 server 调 `illustrate_book` 必须拒；目录漂开的话它会照常开画，那一格当场红。
+
+**4. 两条写工具带 `expectedStoryDigest`，判定在租约里做。** `edit_page` /
+`rerun_illustration` 要带 `read_book` 打出来的指纹；对不上就整条拒绝（「这一条什么都没写」）。
+读指纹、比指纹、写盘三步都在**同一把锁里面**：在拿锁之前读完、之后才写，中间正好够另一个
+进程改一版，那就是「拿旧稿覆盖」的另一种写法。`edit_page` 改完的字先过 `reviewStory`，
+`pass` 才写；`scene` / `imagePrompt` 只在那一页**还没有图**时能改（改过的提示词不会让旧图
+重画，而清单上的 `provenance` 会开始说假话）。已画完的书改正文：这一页有正文录音就
+`rerunNarration` 重录，没有就 `saveRerun` 只改盘上的字，然后**书与故事稿两处都写**。
+
+**量到的账（2026-12-08）**：
+
+- `pnpm vitest run src/lib/run-lease.test.ts`：8 条。含「两个实例共用一个 store，第二个拿不到」、
+  「TTL 前一毫秒拿不到、过了能接管」、「旧主人的 release 删不掉新主人的锁」、
+  「心跳失败后本进程不再说是我在跑」、「盘不可写时退化成进程内且 `onError` 叫得到」、
+  「资产根换了之后新目录真的建了」。★ 最后这一条是**被全量测试的 stderr 抓出来的**：
+  `ensureDir` 原先把"建好了"缓存在一个 promise 上，而目录是**按资产根现算**的，换根之后
+  新目录没人建、`open` 回 ENOENT、租约悄悄退化成进程内——`acquire` 照样回 true。
+  症状与完全没有锁时一模一样，只有那 9 行 `[run-lease] 租约文件不可写` 露了馅。
+- `pnpm vitest run src/lib/mcp/tools.test.ts`：44 条（原 34 + 写工具 10）。
+- `node scripts/mcp-lease-race.mts`：9/9。第 1 格两个**真进程**抢同一把，恰好一个赢；
+  第 2 格是上面第 3 条那把尺子；第 3 格两份互不共享内存的磁盘租约视图并发开画，
+  `spend` 恰好 1 次。★ 第 3 格为什么不是两个真进程：额度口在 server 里按 `.env.local`
+  的账号现造，外面塞不进计数替身；锁的判定完全在磁盘文件上，两份实例之间没有别的通路，
+  跨进程那一半由第 1、2 格用真进程证明。
+- `node scripts/mcp-write.mts`：11/11。真 server、stub 档，编一版 → 改字 → 读回来是新句子 →
+  旧指纹拒 → 越线的字拒 → 画完 → 重画一页 → 错指纹拒。
+
+**仍然欠着的（不假装解决了）**：
+
+- **90 秒沉默不等于死亡。** 一个被接管的旧进程如果没死透又活过来，它手里那一轮已经写到
+  一半，我们**不会**去打断它（打断一次出图比「可能写重一份」更贵）。接管的前提只能是
+  「它 90 秒没说话」，量不到「它真的没了」。
+- **时间是本机时钟。** 两个入口在同一台机器上，不涉及时钟漂移；多机部署要换的是这个
+  `LeaseStore` 的实现，接口是照着「将来能换」划的。
+- **资产根不可写时退化成进程内**，与没有这个文件之前一样，并在 stderr 上说一句。
+  不因为锁文件写不进去就让整条出图路 500——锁是防重复，不是数据的家。
+- **`run-lease.ts` 放在 `src/lib/` 而不是 `src/lib/engine/`**：引擎不该知道「进程」这件事，
+  而这个文件被 Next 路由与 MCP 两边共用，其中路由那一侧本来就不是引擎。
+
+**要撤回这一条**：删 `src/lib/run-lease.ts` 与它的测试、`scripts/mcp-lease-race.mts`、
+`scripts/mcp-write.mts`；`books-runtime.ts` 退回 `globalThis` 的 `Set`；
+`mcp/server.mts` 去掉注入的 `leases`；`tools.ts` 去掉两条写工具与 `withLease`。

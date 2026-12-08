@@ -12,35 +12,58 @@
  *   而并发保护那几行看上去完全正确。
  *
  * 两条都不靠读代码看得出来（症状都长得像"正常"），所以钉在这里。
+ *
+ * ★ 2026-12-08：这本账从"进程内的一个 Set"换成了磁盘上的租约文件（`run-lease.ts`），
+ *   于是这一组用例多了两件要钉的事：① 每一次都要 `await`；② 资产根要指到一个临时
+ *   目录，不然这个测试会往仓库的 `.out/web/.leases/` 里写文件，而且那份文件会活到
+ *   下一次跑（TTL 90 秒）——症状是"第一次跑绿、第二次跑红"。
  */
 
-import { describe, expect, it } from 'vitest'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { isRunning, finishRun, runKeyOf, tryStartRun } from './books-runtime.ts'
 
+let root = ''
+let previous: string | undefined
+
+beforeAll(async () => {
+  root = await mkdtemp(join(tmpdir(), 'once-run-lease-'))
+  previous = process.env['ASSET_ROOT']
+  process.env['ASSET_ROOT'] = root
+})
+
+afterAll(async () => {
+  if (previous === undefined) delete process.env['ASSET_ROOT']
+  else process.env['ASSET_ROOT'] = previous
+  await rm(root, { recursive: true, force: true })
+})
+
 describe('生成租约', () => {
-  it('同一个人的同一本书：挡住第二次', () => {
+  it('同一个人的同一本书：挡住第二次', async () => {
     const key = runKeyOf('1', 'kid-ab-9f2c1a4b7e30')
-    expect(tryStartRun(key)).toBe(true)
-    expect(tryStartRun(key)).toBe(false)
-    finishRun(key)
-    expect(isRunning(key)).toBe(false)
+    expect(await tryStartRun(key)).toBe(true)
+    expect(await tryStartRun(key)).toBe(false)
+    await finishRun(key)
+    expect(await isRunning(key)).toBe(false)
   })
 
-  it('★ 租约键按人分开：甲在跑，乙不受影响（工单 16 那条）', () => {
+  it('★ 租约键按人分开：甲在跑，乙不受影响（工单 16 那条）', async () => {
     const book = 'kid-ab-9f2c1a4b7e30'
     const mine = runKeyOf('1', book)
     const theirs = runKeyOf('7', book)
     expect(mine).not.toBe(theirs)
 
-    expect(tryStartRun(mine)).toBe(true)
-    expect(tryStartRun(theirs)).toBe(true)
+    expect(await tryStartRun(mine)).toBe(true)
+    expect(await tryStartRun(theirs)).toBe(true)
 
     // ★ 放掉自己那把不许把别人那把也放掉（`finishRun` 删的是一个键，不是"整本"）
-    finishRun(mine)
-    expect(isRunning(mine)).toBe(false)
-    expect(isRunning(theirs)).toBe(true)
-    finishRun(theirs)
+    await finishRun(mine)
+    expect(await isRunning(mine)).toBe(false)
+    expect(await isRunning(theirs)).toBe(true)
+    await finishRun(theirs)
   })
 
   it('键里真的带着是谁（不是只有书号）', () => {

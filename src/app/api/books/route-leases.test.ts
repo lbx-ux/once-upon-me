@@ -8,7 +8,7 @@
  * 两条路由原来的形状一样：
  *
  * ```ts
- * if (!tryStartRun(runKey)) return jsonError(409, 'book-busy', …)
+ * if (!(await tryStartRun(runKey))) return jsonError(409, 'book-busy', …)
  * …createProviders（这一段有 catch → finishRun）…
  * await log.truncate(bookId)   // ← 裸的，写盘，会抛
  * const stream = new ReadableStream({ … finally { finishRun(runKey) } })
@@ -289,7 +289,7 @@ beforeEach(async () => {
 afterEach(async () => {
   // 租约是一份进程级的账（`globalThis`）：一条用例漏还，下一条就会被误挡
   for (const bookId of [BOOK_ID, bookIdOfForTest(card)]) {
-    finishRun(runKeyOf(USER_ID, bookId))
+    await finishRun(runKeyOf(USER_ID, bookId))
   }
   await new Promise<void>((resolve) => backend.server.close(() => resolve()))
   await rm(root, { recursive: true, force: true })
@@ -340,7 +340,7 @@ describe('预流准备失败时租约要还', () => {
     expect(body.message ?? '').toMatch(/EISDIR|directory/i)
 
     // 2) ★ 这一条才是这个文件存在的理由
-    expect(isRunning(runKeyOf(USER_ID, BOOK_ID))).toBe(false)
+    expect(await isRunning(runKeyOf(USER_ID, BOOK_ID))).toBe(false)
   })
 
   it('★ 开一本：同一道闸（`books/route.ts` 的 truncate 也在租约窗口里）', async () => {
@@ -365,7 +365,7 @@ describe('预流准备失败时租约要还', () => {
     const body = (await res.json()) as { code?: string; message?: string }
     expect(body.code).toBe('asset-write-failed')
     expect(body.message ?? '').toMatch(/EISDIR|directory/i)
-    expect(isRunning(runKeyOf(USER_ID, bookId))).toBe(false)
+    expect(await isRunning(runKeyOf(USER_ID, bookId))).toBe(false)
   })
 
   it('对照档：健康资产根下能走过截断那一步（否则上面两条可能在"哪一步都到不了"时也绿）', async () => {
@@ -385,6 +385,6 @@ describe('预流准备失败时租约要还', () => {
     expect(text).toContain('fatal')
 
     // 跑完了 → 租约也该还了（`finally` 那条路，与上面两条是两条不同的路）
-    expect(isRunning(runKeyOf(USER_ID, BOOK_ID))).toBe(false)
+    expect(await isRunning(runKeyOf(USER_ID, BOOK_ID))).toBe(false)
   })
 })

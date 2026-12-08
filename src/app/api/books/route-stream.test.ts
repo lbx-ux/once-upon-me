@@ -374,7 +374,7 @@ describe('令牌级增量从这条路由出去', () => {
     expect(saved.doc.nodes.map((node) => node.body)).toEqual(STORY.nodes.map((node) => node.body))
     expect(saved.doc.nodes.map((node) => node.scene)).toEqual(STORY.nodes.map((node) => node.scene))
     expect(raw).toContain('"bookReady":false')
-    expect(isRunning(runKeyOf(USER_ID, bookId))).toBe(false)
+    expect(await isRunning(runKeyOf(USER_ID, bookId))).toBe(false)
     // 真的打了流式那一档（不是"退到 complete 也能过"）
     expect(vendor.streamCalls()).toBe(1)
   })
