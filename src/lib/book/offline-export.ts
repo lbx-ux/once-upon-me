@@ -112,21 +112,36 @@ function backgroundOf(dataUri: string | null): string {
 }
 
 /**
- * 每一页的图只写一次：`:root` 之外的一格自定义属性，两面（左半/右半）都引用它。
+ * 每一页的图只写一次：一条按页号命名的规则，两面（左半/右半）都挂着它。
  *
  * ★ 这不是省字节的小聪明，是这一层必须做的事：同一张图要出在**两片不同的叶**上
  *   （左半挂在 L(k−1) 的背面、右半挂在 L(k) 的正面），各烘一份 data URI 的话
  *   整本书的体积翻一倍——3 页的书实测 1.85 MB 里有约四成是同一张图的两份。
- *   定义一次、引用两次，读的还是同一张图。
+ *   写一次、挂两次，读的还是同一张图。
  *
- * 放在 `.ob` 而不是 `:root`：它是这本书的资产，不是令牌快照；`:root` 那一格
- *   `chk-offline-export.mjs` 要逐字与 `globals.css` 比，不该混进别的东西。
+ * ★★ 2026-12-08 从自定义属性（`.ob{--art-N:url(...)}` + `var()`）改成类规则 ——
+ *   不是整理，是修一个**静默坏掉**的页面：Chromium 对**自定义属性值**有长度上限，
+ *   超过就整条声明丢掉、也不报错。实测（`out/ui-audit` 那两支探针，headless
+ *   Chrome 144）：
+ *
+ *   | 值长度 | 自定义属性 `--x` | 普通声明 `background-image` |
+ *   | --- | --- | --- |
+ *   | 1.4 MB base64 | 读得到 | 读得到 |
+ *   | 2.8 MB base64 | **空字符串**（整条被丢） | 读得到 |
+ *   | 4.3 MB base64 | **空字符串** | 读得到 |
+ *
+ *   而一张原尺寸 PNG 页图烘成 base64 恰好 4.3 MB —— 也就是"sharp 缩不动、回原图"
+ *   那条兜底（见 `imageDataUri` 的 ★）一触发，那一页的插画在导出的文件里就是
+ *   一片空白，页面上没有任何报错。类规则没有这个上限，兜底因此真的兜得住。
+ *
+ * 放在 `.ob` 旁边而不是 `:root`：`:root` 那一格是令牌快照，
+ *   `chk-offline-export.mjs` 要拿它逐字与 `globals.css` 比，不该混进别的东西。
  */
-function artVarsOf(book: OfflineBook): string {
+function artRulesOf(book: OfflineBook): string {
   const lines = book.pages
     .filter((page) => page.image !== null && !page.missing)
-    .map((page) => `--art-${page.pageNo}:url('${page.image}')`)
-  return lines.length > 0 ? `.ob{${lines.join(';')}}` : ''
+    .map((page) => `.ob__art-${page.pageNo}{background-image:url('${page.image}')}`)
+  return lines.join('\n')
 }
 
 /** 一叶：正面 + 背面。data URI 直接烘在 style 上，没有 `<img>`，不依赖加载顺序 */
@@ -172,7 +187,7 @@ function faceHtml(
     ? half === 'left'
       ? `<div class="ob__missing"><span class="ob__missing-no">第 ${page.pageNo} 页</span><span>这一页没做出来</span></div>`
       : ''
-    : `<div class="ob__half" data-half="${half}" style="background-image:var(--art-${page.pageNo})"${halfAttrs}></div>`
+    : `<div class="ob__half ob__art-${page.pageNo}" data-half="${half}"${halfAttrs}></div>`
   // 选择点那一页：问话与"这一本走的是哪一支"都写出来（单文件里没有按钮可点）
   const askHtml =
     half === 'left' && page.ask
@@ -243,12 +258,12 @@ body{
   padding:24px 0 96px;
 }
 /*
- * ★ --stage-w 与每页的 --art-N 都在 .ob 上，不在 :root 里：
+ * ★ --stage-w 在 .ob 上、每页的图在 .ob__art-N 上，都不进 :root：
  *   :root 那一格是令牌快照，chk-offline-export.mjs 要拿它逐字与 globals.css 比；
  *   混进导出自己的布局量与资产，判据就会对着一堆"globals 里没有这一颗"报红。
  */
 .ob{width:100%;display:flex;flex-direction:column;align-items:center;gap:18px;--stage-w:min(1120px,96vw,108vh)}
-${artVarsOf(book)}
+${artRulesOf(book)}
 .ob__stage{
   position:relative;width:var(--stage-w);aspect-ratio:3/2;
   perspective:2400px;touch-action:pan-y;

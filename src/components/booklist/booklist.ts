@@ -116,6 +116,21 @@ export function coverPath(key: ThemeKey): string {
   return `/booklist/${key}/cover.webp`
 }
 
+/**
+ * 书单墙那一格用的 768 宽封面：`public/booklist/{key}/cover-768.webp`
+ *
+ * 为什么要两档：`cover.webp` 是 1024 宽，而墙上一格只显示 212–277 CSS px
+ * （`booklist-wall.css` 的 `minmax(212px, 1fr)` + 1180 栏宽）——**2 倍屏只要 554**。
+ * 1024 那份留给阅读器（那一页封面铺满一屏，是正文）。两个消费者、两个尺寸。
+ *
+ * 派生图由 `scripts/make-booklist-wall-covers.mts` 出（`pnpm` 之外的一次性脚本，
+ * 与 `webp-siblings.mts` 同一条理由：`public/` 走不到 `/api/assets?w=`）。
+ * 不在盘上时 `booklist-assets.ts` 落回 `coverPath()`——墙照常能开，只是多付字节。
+ */
+export function wallCoverPath(key: ThemeKey): string {
+  return `/booklist/${key}/cover-768.webp`
+}
+
 /** 第 n 个跨页的 3:2 图（n 从 1 起） */
 export function artPath(key: ThemeKey, pageNo: number): string {
   return `/booklist/${key}/p${pageNo}.webp`

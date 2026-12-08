@@ -138,21 +138,28 @@ describe('资产：图与音都在文件里，一个外部地址都没有', () =
 
   /* ★ 2026-12-08：同一张图要出在**两片不同的叶**上（左半挂 L(k−1) 的背面，
    *   右半挂 L(k) 的正面）。各烘一份 data URI 的话整本书翻一倍——3 页的书
-   *   实测 1,935,470 字节里有约四成是同一张图的第二份。所以定义一次、引用两次。 */
-  it('同一张页图只写一份 data URI，两片叶都引用它', () => {
+   *   实测 1,935,470 字节里有约四成是同一张图的第二份。所以写一次、挂两次。
+   * ★ 这里数的是 class 而不是 `var(--art-N)`：2026-12-08 起图走类规则，
+   *   因为自定义属性值超过约 2 MB 会被 Chromium 静默丢掉（见 offline-export.ts 的 ★★）。 */
+  it('同一张页图只写一份 data URI，两片叶都挂着它', () => {
     const html = offlineBookHtml(bookOf([page(1), page(2)]))
     expect(countOf(html, 'data:image/webp;base64,IMG1')).toBe(1)
     expect(countOf(html, 'data:image/webp;base64,IMG2')).toBe(1)
     // 左半与右半各一次
-    expect(countOf(html, 'var(--art-1)')).toBe(2)
-    expect(countOf(html, 'var(--art-2)')).toBe(2)
+    expect(countOf(html, 'class="ob__half ob__art-1"')).toBe(2)
+    expect(countOf(html, 'class="ob__half ob__art-2"')).toBe(2)
+  })
+
+  it('★ 页图不进自定义属性：那一格有长度上限，超了会静默丢掉整条声明', () => {
+    const html = offlineBookHtml(bookOf([page(1)]))
+    expect(html).not.toContain('--art-')
   })
 
   it('★ :root 里只有令牌快照：布局量与资产不许混进去', () => {
     const html = offlineBookHtml(bookOf([page(1)]))
     const root = html.slice(html.indexOf(':root{'), html.indexOf('}', html.indexOf(':root{')))
     expect(root).not.toContain('--stage-w')
-    expect(root).not.toContain('--art-')
+    expect(root).not.toContain('ob__art-')
     expect(html).toContain('--stage-w:min(1120px,96vw,108vh)')
   })
 

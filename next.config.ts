@@ -45,6 +45,43 @@ const buildCpus = Number(process.env.NEXT_BUILD_CPUS ?? '')
  */
 const skipGatesOnServerBuild = process.env.NEXT_SKIP_GATES === '1'
 
+/**
+ * ── `public/` 下的静态美术资源：一个真正的缓存头 ──────────────────────────────
+ *
+ * Next 给 `public/` 的默认头是 `Cache-Control: public, max-age=0` ——**每一次回访
+ * 都要逐张回来问一句"变了没"**。2026-12-08 在 production 构建上实测（headless
+ * Chrome、`/booklist` 连开两趟、第二趟不清缓存）：
+ *
+ * | | 请求数 | 其中 304 往返 | 字节 |
+ * | --- | --- | --- | --- |
+ * | 首趟 | 50 | 0 | 1,902 KB |
+ * | 回访 | 49 | **14** | 23 KB |
+ *
+ * 14 条 304 就是 14 次"我还要不要"，每一次都是一个 RTT ——本机是 0 ms，真实网络上
+ * 不是（浏览器每个域并发 6 条，14 条也得排三趟）。字节早就命中缓存了，**等的只是
+ * 那个"没变"的回答**。
+ *
+ * ★ 为什么不写 `immutable` / 一年：这些文件名里**没有内容指纹**（`balloon/cover.webp`
+ *   不是 `cover.9f3c.webp`），而美术资源是**会原地替换**的 —— 样书出图是一本一本
+ *   落的盘（`docs/booklist/README.md` 的进度表），balloon 那 9 张 2026-10-21 就整批
+ *   换过。写一年 = 换了图之后最长一年看不到新的，而"看到旧图"这件事没有任何报错。
+ *   1 小时 + `stale-while-revalidate` 是这两头之间那条线：**窗口内零请求，出窗也
+ *   不用等**（旧的那张先发出去，新的在后台换）。
+ * ★ 为什么只在 production：`next dev` 下美术资源是**边看边改**的，dev 里缓存住
+ *   等于让人对着旧图调新图。dev 保持 Next 的默认（`max-age=0`），一行没动。
+ * ★ 名单就是 `public/` 下面那一层 12 个目录（`ls -d public` 的每个子目录），
+ *   不是拍脑袋列的：漏一个的症状是"有一类图回访时还在 304"，与没加这条一模一样。
+ *   加新目录时这里要跟着加，`scripts/check-color-tokens.mts` 同族的闸门还没建 ——
+ *   知道它是个缺口。
+ */
+const ART_CACHE = 'public, max-age=3600, stale-while-revalidate=86400'
+
+const staticArtCache = {
+  source:
+    '/:dir(art|art-cards|avatars|book|booklist|brand|demo|figures|highlights|reader-papers|scenes|voice-samples)/:path*',
+  headers: [{ key: 'Cache-Control', value: ART_CACHE }],
+}
+
 const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR ?? '.next',
   /**
@@ -86,6 +123,9 @@ const nextConfig: NextConfig = {
     //   取值要像样：NaN / 0 / 负数一律当没给，别把 cpus: NaN 递给 Next。
     ...(Number.isFinite(buildCpus) && buildCpus > 0 ? { cpus: buildCpus } : {}),
   },
+  // ★ 见上面那段「public/ 下的静态美术资源」：dev 一行都不加（边看边改），
+  //   production 给美术资源一个 1 小时 + SWR 的缓存头。
+  headers: async () => (process.env.NODE_ENV === 'production' ? [staticArtCache] : []),
 }
 
 export default nextConfig

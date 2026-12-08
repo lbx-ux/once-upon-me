@@ -33,6 +33,7 @@ import {
   audioPath,
   bookOf,
   coverPath,
+  wallCoverPath,
 } from './booklist.ts'
 
 /** 一条正文合计多少字（含标点：朗读要连标点一起停） */
@@ -124,6 +125,9 @@ describe('资产路径', () => {
     expect(artPath('dino', 3)).toBe('/booklist/dino/p3.webp')
     expect(audioPath('dino', 3)).toBe('/booklist/dino/p3.m4a')
     expect(coverPath('dino')).toBe('/booklist/dino/cover.webp')
+    // 墙那一档与阅读器那一档是同目录同名的两个文件（只差 `-768`）——
+    // 两条路径必须都由 key 推出来，别在组件里手拼
+    expect(wallCoverPath('dino')).toBe('/booklist/dino/cover-768.webp')
     // 同一个 n，只差扩展名 —— 这一条是"对不上就得写映射表"那条教训的机器化
     expect(artPath('moon', 8).replace(/\.webp$/, '')).toBe(
       audioPath('moon', 8).replace(/\.m4a$/, ''),
@@ -141,6 +145,7 @@ describe('资产路径', () => {
   it('路径由 key 与页号决定，不含别的变量', () => {
     for (const theme of THEMES) {
       expect(coverPath(theme.key)).toBe(`/booklist/${theme.key}/cover.webp`)
+      expect(wallCoverPath(theme.key)).toBe(`/booklist/${theme.key}/cover-768.webp`)
       for (let n = 1; n <= SPREADS_PER_BOOK; n++) {
         expect(artPath(theme.key, n)).toBe(`/booklist/${theme.key}/p${n}.webp`)
       }

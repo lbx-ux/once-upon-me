@@ -597,8 +597,12 @@ check(
 /* 图真的能解码：CSS 背景图没有 naturalWidth，拿同一串 data URI 塞进 Image() 解一次
  *
  * ★ 读的是**算完的值**（`getComputedStyle(...).backgroundImage`），不是 style 属性：
- *   页图为了只写一份 data URI 现在走 `background-image:var(--art-N)`，
- *   style 属性里只有变量名。读属性那一版会在这条改造之后永远报"没有 data:image"。 */
+ *   页图为了只写一份 data URI 走的是 `.ob__art-N` 那条类规则，
+ *   元素自己的 style 属性里什么都没有。读属性那一版会永远报"没有 data:image"。
+ * ★ 2026-12-08 这条判据真抓到过一次：图当时走的是自定义属性（`var(--art-N)`），
+ *   而 Chromium 对自定义属性值有长度上限，一张原尺寸 PNG 的 base64（4.3 MB）
+ *   整条被丢掉，那一页的插画在导出的文件里是空白、控制台一声不响。
+ *   所以这条判据留着——它守的不是"图字节在不在文件里"，是"浏览器真的认了它"。 */
 const decoded = await evaluate(`(async () => {
   const el = document.querySelector('.ob__half')
   if (!el) return { ok: false, why: '页面上没有 .ob__half' }

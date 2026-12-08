@@ -31,6 +31,7 @@ import {
   artPath,
   audioPath,
   coverPath,
+  wallCoverPath,
   type BooklistBook,
 } from '@/components/booklist/booklist.ts'
 import type { ThemeKey } from '@/lib/themes.ts'
@@ -38,6 +39,15 @@ import type { ThemeKey } from '@/lib/themes.ts'
 /** 一本样书的资产落点。`null` = 这个文件还不在盘上（不是"我们忘了配"） */
 export type BooklistAssets = {
   cover: string | null
+  /**
+   * 墙那一格用的 768 宽封面（`cover-768.webp`）。
+   *
+   * 与 `cover` 分开两个字段，因为**两个消费者要的不是同一张**：
+   * 阅读器铺满一屏要 1024，墙上 277 px 的格子只要 768（2 倍屏 554）。
+   * 派生图不在盘上时这里是 `null`，`listBooklist()` 落回 `cover`——
+   * 一个还没跑过 `make-booklist-wall-covers.mts` 的目录不该把墙开成空白。
+   */
+  wallCover: string | null
   /** 8 项，下标 0 = 第 1 个跨页 */
   art: (string | null)[]
   /** 8 项，与 `art` 同名同序 */
@@ -63,6 +73,7 @@ export async function readBooklistAssets(key: ThemeKey): Promise<BooklistAssets>
   const pages = Array.from({ length: SPREADS_PER_BOOK }, (_, i) => i + 1)
   return {
     cover: files.has('cover.webp') ? coverPath(key) : null,
+    wallCover: files.has('cover-768.webp') ? wallCoverPath(key) : null,
     art: pages.map((n) => (files.has(`p${n}.webp`) ? artPath(key, n) : null)),
     audio: pages.map((n) => {
       const ext = AUDIO_EXTS.find((candidate) => files.has(`p${n}.${candidate}`))
@@ -88,7 +99,9 @@ export async function listBooklist(): Promise<BooklistEntry[]> {
       const ready = assets.art.filter((url) => url !== null).length
       return {
         book,
-        coverUrl: assets.cover,
+        // 墙优先 768 那一档（理由见 `wallCoverPath`）；派生图没出过就落回 1024，
+        // 而不是让这一格变成一张纸
+        coverUrl: assets.wallCover ?? assets.cover,
         artReady: ready,
         narrated: assets.audio.every((url) => url !== null),
       }

@@ -16,6 +16,11 @@
  * 3. `.share__download` 用 `--accent`（与主按钮同色系，但不是实心的 `dlg__go`）：
  *    它与"生成链接"是并列的两条路，不是那颗按钮的替代品——实心并列两颗，
  *    人会以为必须挑一个，而它们其实可以都要。
+ * 4. **这一层的三颗可点东西都按 `dialog.css` 的尺子站（44 高、999 圆角）**，
+ *    2026-12-08 对齐：下载那颗原来 7px 内边距、13px 字，比同屏的 `dlg__ghost`
+ *    矮一截也小一号，看着像从另一个页面掉进来的；收回那颗当时只有文字那么高，
+ *    手机上要瞄准。字被写宽（两条结尾的名字由模型给，长短不可预期）时
+ *    只许变高、不许截断——截一半的中文没有"省略号能补回来"这回事。
  */
 
 .share__url {
@@ -42,9 +47,11 @@
 }
 
 .share__revoke {
-  display: inline-block;
-  margin-top: 16px;
-  padding: 6px 2px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0 2px;
   border: 0;
   background: transparent;
   color: var(--danger);
@@ -84,21 +91,31 @@
 }
 
 .share__download {
-  display: inline-block;
-  padding: 7px 14px;
-  border: 1px solid rgba(var(--accent-rgb), 0.45);
+  /* `flex: 1 1 auto` 让两颗各分一半：两条结尾的名字长短不一，
+     内容自适应会给出两颗不齐的胶囊，看着像谁比谁重要。 */
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  /* `min-width: 0` 才允许长名字把这一颗压窄、折成两行；
+     没有它，flex 项的最小宽度就是内容宽度，长名字直接顶出弹窗。 */
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 18px;
+  border: 1px solid rgba(var(--accent-rgb), var(--accent-a4));
   border-radius: 999px;
   color: var(--accent);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.4;
+  text-align: center;
   text-decoration: none;
 }
 
 .share__download:hover,
 .share__download:focus-visible {
   border-color: var(--accent);
-  background: rgba(var(--accent-rgb), 0.08);
+  background: rgba(var(--accent-rgb), var(--accent-a1));
   outline: none;
 }
 
