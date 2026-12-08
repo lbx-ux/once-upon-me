@@ -25,12 +25,18 @@ export type FaceHalf = 'left' | 'right'
 /**
  * 一面装什么。★ 半页是一个面，不是一整页：
  * 翻开一屏看到的是一张图的两半，不是两张图。
+ *
+ * 泛型是给导出器留的：单文件里一页的图是 data URI（`OfflinePage`），
+ *  与阅读器那份 `ReaderPage` 只共享「页号 / 正文 / 缺没缺」三格。
+ *  面表、叶数、正文归属这几条关系对两边是同一件事，不该为导出再写一遍。
  */
-export type ReaderFace =
-  { kind: 'cover' } | { kind: 'back' } | { kind: 'art'; page: ReaderPage; half: FaceHalf }
+export type FacePage = { pageNo: number; body: readonly string[]; missing: boolean }
+
+export type ReaderFace<P extends FacePage = ReaderPage> =
+  { kind: 'cover' } | { kind: 'back' } | { kind: 'art'; page: P; half: FaceHalf }
 
 /** P 页 → P+1 叶。叶 k 的正面是 `faces[2k]`、背面是 `faces[2k+1]`（见 flip.ts） */
-export function leafCountOf(pages: readonly ReaderPage[]): number {
+export function leafCountOf(pages: readonly unknown[]): number {
   return pages.length + 1
 }
 
@@ -40,8 +46,8 @@ export function leafCountOf(pages: readonly ReaderPage[]): number {
  * 顺序不能改：跨页 k 的左半挂在 L(k−1) 的背面（面号 2k−1）、右半挂在
  * L(k) 的正面（面号 2k）。左右对调的症状是"跨页中缝处画面接不上"。
  */
-export function readerFaces(pages: readonly ReaderPage[]): ReaderFace[] {
-  const faces: ReaderFace[] = [{ kind: 'cover' }]
+export function readerFaces<P extends FacePage>(pages: readonly P[]): ReaderFace<P>[] {
+  const faces: ReaderFace<P>[] = [{ kind: 'cover' }]
   for (const page of pages) {
     faces.push({ kind: 'art', page, half: 'left' }, { kind: 'art', page, half: 'right' })
   }
@@ -61,7 +67,7 @@ export function openingOf(faceIndex: number): number {
 }
 
 /** 这一面要不要出正文。只出在左半——两半是同一张图，两边都出就是同一句印两遍 */
-export function showsText(face: ReaderFace): boolean {
+export function showsText(face: ReaderFace<FacePage>): boolean {
   return face.kind === 'art' && face.half === 'left' && face.page.body.length > 0
 }
 
@@ -96,7 +102,7 @@ export function autoCueOf(opening: number, screenCount: number): AutoCue {
 /** 底部那行页码。`page: null` = 现在这一屏不是页（封面 / 封底） */
 export type Readout = { label: string; page: number | null }
 
-export function readoutOf(q: number, pages: readonly ReaderPage[]): Readout {
+export function readoutOf(q: number, pages: readonly { pageNo: number }[]): Readout {
   const leafCount = leafCountOf(pages)
   const near = Math.round(q)
   if (near <= 0) return { label: '封面', page: null }

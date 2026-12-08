@@ -180,6 +180,14 @@ describe('summarize', () => {
     expect(summarize(book({ bookId: 'b2', form: 'shared' }), NO_COVER).form).toBe('shared')
   })
 
+  /* 两条结尾的名字（2026-12-08，单文件导出）：整本音频与导出都是一支一份，而 a/b 只有树知道 */
+  it('摘要里带上第一个选择点两条的名字；独读版没有这一格', () => {
+    const shared = summarize(book({ bookId: 'b1', form: 'shared', tree: sharedTree() }), NO_COVER)
+    expect(shared.branches).toEqual(['骑恐龙', '上小船'])
+    // ★ 是"没有这一格"而不是空数组：界面用 `?? null` 判"要不要给两颗下载钮"
+    expect(summarize(book({ bookId: 'b2' }), NO_COVER).branches).toBeUndefined()
+  })
+
   it('清单里没有路径（手工摆的假树）时退回节点数，不写 0 页', () => {
     // 真实的书不会有这个形状：`buildTree` 装订出来的树每页都有 `next` 与
     // `pathFromRoot`。但清单是盘上的 JSON，读到一个没有路径的表时，

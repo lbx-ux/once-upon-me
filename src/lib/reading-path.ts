@@ -46,7 +46,7 @@ export function readingPathKeyOf(bookId: string): string {
   return `${READING_PATH_PREFIX}${bookId}`
 }
 
-/** 走的是哪一边。★ 与 `components/reader/reader-model.ts` 的 `Pick` 差一个 null：
+/** 走的是哪一边。★ 与 `lib/book/reader-model.ts` 的 `Pick` 差一个 null：
  *  那个是界面上的 state（`null` = 还没选），这个是"存过什么"的答案。
  */
 export type PickedBranch = 'a' | 'b'

@@ -66,7 +66,7 @@ import { useNarration } from '@/components/reader/use-narration.ts'
 import useScrollDriver, { enterExitSpan } from '@/lib/useScrollDriver'
 import type { DemoBookAudio } from '@/lib/demo-book-audio.ts'
 import BookSpine from './BookSpine'
-import { flipState } from './flip'
+import { flipState } from '@/lib/book/flip.ts'
 import { SPREAD_TINTS } from './spreadTints'
 import {
   BOOK_BYLINE,

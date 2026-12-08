@@ -850,6 +850,7 @@ export default function ShelfDashboard({
           bookId={sharing.bookId}
           title={sharing.title}
           initialUntil={shareUntil[sharing.bookId] ?? null}
+          branches={sharing.branches ?? null}
           onClose={() => setSharing(null)}
           onChanged={(bookId, until) => {
             setShareUntil((current) => {

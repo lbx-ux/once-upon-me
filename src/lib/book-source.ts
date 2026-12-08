@@ -36,7 +36,7 @@
  */
 
 import { readFile, readdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { assetUrlOf, encodeAssetPath } from './asset-url.ts'
 import { isResizableImage, READER_PAGE_WIDTH } from './thumbs.ts'
 import type { AssetStore } from './engine/providers/types.ts'
@@ -119,7 +119,7 @@ export type StoryChoiceView = {
  *
  * ★ `pageNo` 是资产编号，不是"第几页"：共读版里这两个数必须分开
  *   （`page-7-a1.webp` 可能是孩子读到的第 2 页）。给人看的那个数由路径算，
- *   见 `components/reader/reader-model.ts` 的 `readoutOf`。
+ *   见 `lib/book/reader-model.ts` 的 `readoutOf`。
  */
 export type StoryView = {
   nodeId: string
@@ -176,6 +176,41 @@ export function demoAssetPathFor(assetPath: string, webpSiblings: ReadonlySet<st
   if (!/\.png$/i.test(assetPath)) return assetPath
   const swapped = assetPath.replace(/\.png$/i, '.webp')
   return webpSiblings.has(swapped.split('/').pop() ?? '') ? swapped : assetPath
+}
+
+/**
+ * 一本书的一个资产 → 字节。运行期读主人那一片，演示书读 `public/`。
+ *
+ * 抽出来是因为它现在有两个消费者（整本音频、单文件导出），而两处的判据必须一样：
+ *   · 运行期：读的是 `store`，路径越界由 store 自己拒（`stores.ts` 的 `assertInsideScope`）；
+ *   · 演示书：路径来自 `book.json` 里的 `asset.path`，那是数据、不是代码，
+ *     拼之前要确认落点仍在这本书自己的目录里（`resolve` 之后比较前缀）。
+ *     ★ 这一条与 `resolveBook` 开头那个 `isBookId` 是同一类防守：书号那一处挡住的是 URL，
+ *     这一处挡住的是清单里一个被手改过的路径。
+ * · 不存在、读不到、越界——同一个出口 `null`，不回声是哪一件。
+ */
+export async function readBookAsset(
+  bookId: string,
+  source: BookSource,
+  store: AssetStore | null,
+  assetPath: string,
+): Promise<Uint8Array | null> {
+  if (source === 'runtime') {
+    if (!store) return null
+    try {
+      return await store.read(assetPath)
+    } catch {
+      return null
+    }
+  }
+  const root = join(process.cwd(), 'public', DEMO_DIR, bookId)
+  const file = resolve(root, assetPathInDemo(bookId, assetPath))
+  if (file !== root && !file.startsWith(root + sep)) return null
+  try {
+    return new Uint8Array(await readFile(file))
+  } catch {
+    return null
+  }
 }
 
 /** 磁盘上的一份清单。演示书走这一条（它随仓库提交，不属于谁那一片） */

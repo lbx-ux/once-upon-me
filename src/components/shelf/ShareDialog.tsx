@@ -32,12 +32,28 @@ export type ShareDialogProps = {
   title: string
   /** 服务端知道的到期时间（毫秒）。null = 现在没有活链接 */
   initialUntil: number | null
+  /**
+   * 这本书的两个结尾叫什么（`null` = 独读版）。缺省是 `null`——
+   * 单文件导出与整本音频一样一支一份，而没有这两条名字，界面只能给人两个 a/b。
+   * 来自 `BookSummary.branches`（`lib/library.ts`），不在客户端问一次服务端。
+   */
+  branches?: readonly [string, string] | null
   onClose: () => void
   /** 生成/收回之后把新的到期时间（或 null）交给书架那一屏 */
   onChanged: (bookId: string, until: number | null) => void
 }
 
 const DEFAULT_DAYS = 30
+
+/**
+ * 单文件导出的地址（`/api/books/<id>/export`）。
+ * 共读版一支一份：不带 `pick` 服务端会回 400 并把两条的名字写在正文里——
+ * 那是给手工拼地址的人看的，界面上不该有人走到那一步，所以这里按支各给一颗。
+ */
+function exportHrefOf(bookId: string, branch?: 'a' | 'b'): string {
+  const base = `/api/books/${encodeURIComponent(bookId)}/export`
+  return branch ? `${base}?pick=${branch}` : base
+}
 
 function dateText(until: number): string {
   return new Date(until).toLocaleDateString('zh-CN', {
@@ -51,6 +67,7 @@ export default function ShareDialog({
   bookId,
   title,
   initialUntil,
+  branches = null,
   onClose,
   onChanged,
 }: ShareDialogProps) {
@@ -232,6 +249,44 @@ export default function ShareDialog({
             : '还没有分享过这一本。生成之后，链接只出现一次——先复制再关窗。'}
         </p>
       )}
+
+      {/*
+        第二条路：把整本书烘成一个 `.html` 发出去（2026-12-08）。
+        ★ 它不是"分享链接的离线版"，是另一种交付：对方不必上网、不必有账号，
+          图与声音都在文件里（`lib/book/offline-export.ts` 的文件头）。
+        ★ 共读版一支一份，与整本音频同一条理由：替孩子选一支等于替他做了决定。
+          所以这里给两颗，名字就是两条结尾的名字（`BookSummary.branches`）。
+      */}
+      <div className="share__offline">
+        <p className="dlg__hint">
+          也可以把整本书存成一个文件发出去：断网双击就能读，图与声音都在里面。
+          {branches ? '这本书有两个结尾，文件也是一支一份：' : null}
+        </p>
+        {branches ? (
+          <p className="share__downloads">
+            <a
+              className="share__download"
+              href={exportHrefOf(bookId, 'a')}
+              download={`${title}·${branches[0]}.html`}
+            >
+              {branches[0]}
+            </a>
+            <a
+              className="share__download"
+              href={exportHrefOf(bookId, 'b')}
+              download={`${title}·${branches[1]}.html`}
+            >
+              {branches[1]}
+            </a>
+          </p>
+        ) : (
+          <p className="share__downloads">
+            <a className="share__download" href={exportHrefOf(bookId)} download={`${title}.html`}>
+              下载单文件
+            </a>
+          </p>
+        )}
+      </div>
 
       {error ? <p className="dlg__hint dlg__hint--warn">{error}</p> : null}
     </Dialog>

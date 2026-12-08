@@ -27,16 +27,13 @@
  * 两者对人下一步的动作不一样。
  */
 
-import { readFile } from 'node:fs/promises'
-import { join, resolve, sep } from 'node:path'
-
 import type { NextRequest } from 'next/server'
 
 import { createUserStore } from '@/lib/asset-scope.ts'
 import { assetRoot } from '@/lib/books-runtime.ts'
 import { currentUserId } from '@/lib/auth/session.ts'
 import { resolveShareAccess } from '@/lib/share/access.ts'
-import { resolveBook, assetPathInDemo, DEMO_DIR } from '@/lib/book-source.ts'
+import { resolveBook, readBookAsset } from '@/lib/book-source.ts'
 import { audiobookPlan, describeClip, narrationAssetOf } from '@/lib/audiobook.ts'
 import { concatMp3, describeMp3Format } from '@/lib/mp3.ts'
 import { byteResponse, contentDispositionOf } from '@/lib/byte-response.ts'
@@ -51,34 +48,6 @@ function text(body: string, status: number): Response {
     status,
     headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
   })
-}
-
-/** 运行期那一片里的一个文件。读不到就 `null`（不存在、越界、坏文件同一个出口） */
-async function readFromStore(store: AssetStore, path: string): Promise<Uint8Array | null> {
-  try {
-    return await store.read(path)
-  } catch {
-    return null
-  }
-}
-
-/**
- * 演示书的一个文件。它不在任何人的 store 里，就在 `public/` 下。
- *
- * ★ 路径来自 `book.json` 里的 `asset.path`，那是数据、不是代码：拼之前要确认
- *   落点仍在这本书自己的目录里（`resolve` 之后比较前缀）。这一条与
- *   `resolveBook` 开头那个 `isBookId` 是同一类防守——书号那一处挡住的是 URL，
- *   这一处挡住的是清单里一个被手改过的路径。
- */
-async function readFromDemo(bookId: string, assetPath: string): Promise<Uint8Array | null> {
-  const root = join(process.cwd(), 'public', DEMO_DIR, bookId)
-  const file = resolve(root, assetPathInDemo(bookId, assetPath))
-  if (file !== root && !file.startsWith(root + sep)) return null
-  try {
-    return new Uint8Array(await readFile(file))
-  } catch {
-    return null
-  }
 }
 
 export async function GET(
@@ -137,10 +106,7 @@ export async function GET(
     if (!assetPath) {
       return text(`这本书的清单里找不到${describeClip(clip)}的录音`, 500)
     }
-    const bytes =
-      resolved.source === 'runtime' && store
-        ? await readFromStore(store, assetPath)
-        : await readFromDemo(bookId, assetPath)
+    const bytes = await readBookAsset(bookId, resolved.source, store, assetPath)
     if (!bytes) {
       return text(`这本书的${describeClip(clip)}读不出来（文件不在盘上）`, 500)
     }

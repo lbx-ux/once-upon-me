@@ -66,7 +66,7 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 
-import { autoCueOf } from './reader-model.ts'
+import { autoCueOf } from '@/lib/book/reader-model.ts'
 
 export type NarrationOptions = {
   /** 第 k 屏（1-based）的朗读地址，长度 = 屏数；封面与封底不在内。`null` = 这一屏没录 */

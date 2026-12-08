@@ -65,7 +65,7 @@
 
 留守儿童场景：在外打工的父母录 30 秒声音，孩子在家听爸妈读一本自己当主角的绘本。声音能跨距离，这个我们验证不了效果，但东西是照这个场景做的。
 
-书架上每本成品都能生成一条**只读分享链接**（`/r/<票>`）：对方不用登录、不用装东西，打开就是阅读器；默认 30 天到期，随时可以收回（收回后页面与图同时 404）。同一本书还多了一屏 `/print/<书号>`：摊成几张 A4 横向的纸，交给浏览器自己的打印，「另存为 PDF」出来的是一本 6 页 **1.73 MB** 的文件（判据与量法在 `scripts/chk-print-pdf.mjs`，两件事的账都在 [docs/known-tradeoffs.md](docs/known-tradeoffs.md)）。它们补的是这个场景最后那段「送过去」——**离线包、做好了通知仍然没有**，那两件在 [docs/business.md](docs/business.md) §5.4 末尾按挡不挡事排着。
+书架上每本成品都能生成一条**只读分享链接**（`/r/<票>`）：对方不用登录、不用装东西，打开就是阅读器；默认 30 天到期，随时可以收回（收回后页面与图同时 404）。同一本书还多了一屏 `/print/<书号>`：摊成几张 A4 横向的纸，交给浏览器自己的打印，「另存为 PDF」出来的是一本 6 页 **1.73 MB** 的文件（判据与量法在 `scripts/chk-print-pdf.mjs`，两件事的账都在 [docs/known-tradeoffs.md](docs/known-tradeoffs.md)）。最后是**单文件导出**：一本书烘成一个 `.html`，图与朗读都内联在里面，断网、双击、没有账号也能从封面翻到封底（判据在 `scripts/chk-offline-export.mjs`）。它们补的是这个场景最后那段「送过去」——**做好了通知仍然没有**，那一件在 [docs/business.md](docs/business.md) §5.4 末尾按挡不挡事排着。
 
 一本 20 页的 API 成本实测 **¥5.8–11.6**（两个可调旋钮决定落点，量法见 `node scripts/cost-model.mts`）。"一个家庭负担得起"这句话有数撑着。成本、定价、竞品对照在 [docs/business.md](docs/business.md)。
 
@@ -225,6 +225,7 @@ once-upon-me/
 | 共读版阅读器     | `chk-shared-reader.mjs`                                  | 阅读顺序、选完零生成、缺图兜底、键盘、断网                   |
 | 分享链接         | `chk-share-link.mts`                                     | 匿名可读；过期 / 收回 / 改一字节都 404；无写按钮；零模型调用 |
 | 打印 / 存 PDF    | `chk-print-pdf.mjs`                                      | A4 横向、页数对得上、字体嵌入、文件 < 20 MB                  |
+| 单文件导出       | `chk-offline-export.mjs`                                 | 断网双击翻完全本；零外部地址；令牌逐字一致；空对照 + 负判据  |
 | 照片与录音没落盘 | `check-family-data.mts`                                  | 真跑一遍再满盘搜，两条对照针一起判                           |
 | 语义审核         | `safety-judge-cases.mts` / `safety-judge-real-books.mts` | 10 条越线 + 10 条正常分三栏；17 本干净书 0 触发              |
 | 引擎不碰浏览器   | `engine-run.mts --mode=stub`                             | 不联网、不花钱跑完一本书，产出与 live 同一串事件             |
@@ -323,25 +324,26 @@ DELETE FROM users WHERE account = '123456';
 
 ### 常用脚本
 
-| 命令                                         | 干什么                                                                                |
-| -------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `pnpm lint` / `pnpm typecheck` / `pnpm test` | 三条闸门。测试 **1710 条、130 个文件**                                                |
-| `pnpm format:check`                          | 只检查不写入                                                                          |
-| `pnpm check:colors` / `pnpm check:scrim`     | 配色两条：扫写死的颜色；按令牌真值算对比度，掉到 4.5:1 以下就红                       |
-| `pnpm check:family`                          | 照片 / 录音不落盘：真跑一遍再满盘搜，两条对照针一起判                                 |
-| `node scripts/engine-run.mts --mode=stub`    | 不启动浏览器、不联网、不花钱跑完一本书                                                |
-| `node scripts/engine-run.mts --mode=live`    | 真供应商跑一本，顺手录一份离线回放包                                                  |
-| `node scripts/chk-perf.mjs URL`              | 页面级性能读数，要对生产构建跑                                                        |
-| `node scripts/chk-mobile.mjs URL`            | 手机那一档：不横向溢出、横屏铺书、首页两副形态                                        |
-| `node scripts/chk-shared-reader.mjs URL`     | 共读版阅读器：阅读顺序、选完零生成、缺图兜底、键盘、断网                              |
-| `node scripts/chk-share-link.mts --base=URL` | 分享链接：匿名可读、过期/收回/改一字节都 404、无写按钮、零模型调用                    |
-| `node scripts/chk-print-pdf.mjs --base=URL`  | 打印/存 PDF：纸是 A4 横向、页数对得上、字体嵌入、文件 < 20 MB                         |
-| `node scripts/e2e-shared-reading.mts`        | 共读版全链路，一句话到读完（真花钱，`--until=story` 只验到闸门）                      |
-| `node scripts/cost-model.mts`                | 一本绘本花多少钱：价目表 + 真书的出图次数与计费字符                                   |
-| `node scripts/safety-judge-cases.mts`        | 语义复核：10 条词表抓不到的越线 + 10 条正常，分三栏报（真花钱，`--limit=` 先试）      |
-| `node scripts/safety-judge-real-books.mts`   | 同一条闸在盘上 5 本真书 + 12 本样书上的触发率与误拦（每本 3 次；`--dump=1` 只摊语料） |
-| `node scripts/chk-admin-model.mjs`           | 管理页形状；`--live=1` 时才四种能力各真打一次                                         |
-| `pnpm mcp` / `pnpm mcp:session`              | 起 MCP server；或起一次真会话跑四条判据（含与 engine-run 的等价对照）                 |
+| 命令                                             | 干什么                                                                                                |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `pnpm lint` / `pnpm typecheck` / `pnpm test`     | 三条闸门。测试 **1710 条、130 个文件**                                                                |
+| `pnpm format:check`                              | 只检查不写入                                                                                          |
+| `pnpm check:colors` / `pnpm check:scrim`         | 配色两条：扫写死的颜色；按令牌真值算对比度，掉到 4.5:1 以下就红                                       |
+| `pnpm check:family`                              | 照片 / 录音不落盘：真跑一遍再满盘搜，两条对照针一起判                                                 |
+| `node scripts/engine-run.mts --mode=stub`        | 不启动浏览器、不联网、不花钱跑完一本书                                                                |
+| `node scripts/engine-run.mts --mode=live`        | 真供应商跑一本，顺手录一份离线回放包                                                                  |
+| `node scripts/chk-perf.mjs URL`                  | 页面级性能读数，要对生产构建跑                                                                        |
+| `node scripts/chk-mobile.mjs URL`                | 手机那一档：不横向溢出、横屏铺书、首页两副形态                                                        |
+| `node scripts/chk-shared-reader.mjs URL`         | 共读版阅读器：阅读顺序、选完零生成、缺图兜底、键盘、断网                                              |
+| `node scripts/chk-share-link.mts --base=URL`     | 分享链接：匿名可读、过期/收回/改一字节都 404、无写按钮、零模型调用                                    |
+| `node scripts/chk-print-pdf.mjs --base=URL`      | 打印/存 PDF：纸是 A4 横向、页数对得上、字体嵌入、文件 < 20 MB                                         |
+| `node scripts/chk-offline-export.mjs --base=URL` | 单文件导出：断网双击翻完全本、零外部地址、令牌逐字一致、空对照 + 负判据（`--pick=a\|b` 量共读版一支） |
+| `node scripts/e2e-shared-reading.mts`            | 共读版全链路，一句话到读完（真花钱，`--until=story` 只验到闸门）                                      |
+| `node scripts/cost-model.mts`                    | 一本绘本花多少钱：价目表 + 真书的出图次数与计费字符                                                   |
+| `node scripts/safety-judge-cases.mts`            | 语义复核：10 条词表抓不到的越线 + 10 条正常，分三栏报（真花钱，`--limit=` 先试）                      |
+| `node scripts/safety-judge-real-books.mts`       | 同一条闸在盘上 5 本真书 + 12 本样书上的触发率与误拦（每本 3 次；`--dump=1` 只摊语料）                 |
+| `node scripts/chk-admin-model.mjs`               | 管理页形状；`--live=1` 时才四种能力各真打一次                                                         |
+| `pnpm mcp` / `pnpm mcp:session`                  | 起 MCP server；或起一次真会话跑四条判据（含与 engine-run 的等价对照）                                 |
 
 其余脚本在 `scripts/` 里，九十来个，每个文件头写了它量什么、判据几条、修前是什么读数。别照着 README 抄，直接看脚本。
 

@@ -54,7 +54,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { flipState } from '@/components/book/flip.ts'
+import { flipState } from '@/lib/book/flip.ts'
 import FullscreenButton from '@/components/reader/FullscreenButton.tsx'
 import { useNarration } from '@/components/reader/use-narration.ts'
 import { useSwipeTurn } from '@/components/reader/use-swipe-turn.ts'

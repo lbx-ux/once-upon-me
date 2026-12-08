@@ -1,10 +1,10 @@
 /**
- * share-dialog.css —— 「发给家人」那张纸里的三样东西
+ * share-dialog.css —— 「发给家人」那张纸里的四样东西
  *
  * 挂在 `Dialog` 那个壳里，所以底栏两颗按钮、标题栏、遮罩都是 `dialog.css` 的事，
- * 这一份只管弹窗**里面**那三样：链接框、收回那颗、以及它们的间距。
+ * 这一份只管弹窗**里面**的东西：链接框、收回那颗、单文件下载那两颗、以及它们的间距。
  *
- * 两条讲究
+ * 三条讲究
  *
  * 1. `.share__field` 是只读框，不是正文块。用 `dlg__readonly`（那是给"原来那段
  *    提示词"这种整段文字准备的）会让一条 URL 换成两行、行高 1.75——
@@ -13,6 +13,9 @@
  * 2. `.share__revoke` 用 `--danger` 而不是 `--warn`：收回之后对方手里那条
  *    立刻打不开，那是"会失去"的一侧（`dialog.css` 里 `.dlg__danger` 同一条分工：
  *    warn 说代价，danger 说不可逆）。
+ * 3. `.share__download` 用 `--accent`（与主按钮同色系，但不是实心的 `dlg__go`）：
+ *    它与"生成链接"是并列的两条路，不是那颗按钮的替代品——实心并列两颗，
+ *    人会以为必须挑一个，而它们其实可以都要。
  */
 
 .share__url {
@@ -62,4 +65,44 @@
 .share__revoke:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* ── 单文件下载（2026-12-08）。与上面那道收回中间用一条发丝线隔开：
+      一条是"换一种发法"，一条是"让它失效"，两件事不该挤成一组 ── */
+
+.share__offline {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hairline);
+}
+
+.share__downloads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 0 0;
+}
+
+.share__download {
+  display: inline-block;
+  padding: 7px 14px;
+  border: 1px solid rgba(var(--accent-rgb), 0.45);
+  border-radius: 999px;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.share__download:hover,
+.share__download:focus-visible {
+  border-color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.08);
+  outline: none;
+}
+
+.share__download:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }

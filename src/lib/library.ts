@@ -67,6 +67,15 @@ export type BookSummary = {
    */
   seriesId?: string
   seriesOrder?: number
+  /**
+   * 这本书的两个结尾各叫什么。缺省 = 独读版，没有岔路（2026-12-08，单文件导出）。
+   *
+   * 给"把书发出去"那一层用：整本音频与单文件导出都是一支一份，而 a/b 只有这本书的
+   * 树知道（整本音频的文件名是同一个理由）。共读版的形状是"恰好一个选择点、两支即
+   * 结尾"，所以"两条叫什么"有一个确定的答案；独读版没有，就不填这一格。
+   * ★ 不在这里放 `pick`：那是读的人这一次的选择（`reading-path.ts`），不是书的属性。
+   */
+  branches?: readonly [string, string]
 }
 
 /**
@@ -121,6 +130,22 @@ function readPages(pathPages: readonly number[], nodeCount: number): number {
   return longest ? longest : nodeCount
 }
 
+/**
+ * 第一个选择点上那两条的名字（`null` = 独读版，没有岔路）。
+ *
+ * ★ 只找第一个就够：共读版的形状是"恰好一个选择点"（`story.ts` 的校验与
+ *   `reader-model.ts` 的 `storyPath` 都建立在这一条上），所以"两条叫什么"
+ *   有唯一答案。真出现第二个的那一天，这里给的仍然是孩子最先遇到那个岔口的两条，
+ *   而那是"把书发出去"时最该说的事——不是错误。
+ */
+function branchesOf(book: Book): readonly [string, string] | null {
+  for (const node of book.tree?.nodes ?? []) {
+    const choice = node.choice
+    if (choice) return [choice.options[0].label, choice.options[1].label]
+  }
+  return null
+}
+
 /** 一份清单 → 一行摘要。纯函数，所以"页数怎么算"这件事可以被测 */
 export function summarize(book: Book, coverUrl: string | null): BookSummary {
   const nodeCount = book.tree?.nodes?.length ?? 0
@@ -141,6 +166,10 @@ export function summarize(book: Book, coverUrl: string | null): BookSummary {
     coverUrl,
     ...(book.seriesId ? { seriesId: book.seriesId } : {}),
     ...(typeof book.seriesOrder === 'number' ? { seriesOrder: book.seriesOrder } : {}),
+    ...(() => {
+      const branches = branchesOf(book)
+      return branches ? { branches } : {}
+    })(),
   }
 }
 

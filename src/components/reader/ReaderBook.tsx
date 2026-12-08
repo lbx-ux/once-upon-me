@@ -2,7 +2,7 @@
 
 /**
  * ReaderBook —— 独读版阅读器（工单 06）。一页一图一句，从封面翻到封底。
- * 几何整块搬 `components/book/flip.ts`（纯函数，当初就是为这一屏留的），一份不改。
+ * 几何整块搬 `src/lib/book/flip.ts`（纯函数，当初就是为这一屏留的），一份不改。
  *
  * 与首页第二屏那本演示书的同与不同
  *
@@ -64,7 +64,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { flipState } from '@/components/book/flip.ts'
+import { flipState } from '@/lib/book/flip.ts'
 import { audiobookPlan } from '@/lib/audiobook.ts'
 import { loadPick, savePick } from '@/lib/reading-path.ts'
 import { speechFailureText, spokenPickOf, type SpeechFailure } from '@/lib/speech.ts'
@@ -84,7 +84,7 @@ import {
   storyPath,
   type Pick,
   type ReaderFace,
-} from './reader-model.ts'
+} from '@/lib/book/reader-model.ts'
 import FullscreenButton from './FullscreenButton.tsx'
 import { useNarration } from './use-narration.ts'
 import { useSwipeTurn } from './use-swipe-turn.ts'

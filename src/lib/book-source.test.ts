@@ -23,7 +23,7 @@ import {
   readerStory,
   resolveBook,
 } from './book-source.ts'
-import { storyPath } from '@/components/reader/reader-model.ts'
+import { storyPath } from '@/lib/book/reader-model.ts'
 import { createMemoryStore } from './engine/providers/stores.ts'
 import { createFsStore } from './engine/index.ts'
 import { scopedStore } from './asset-scope.ts'
