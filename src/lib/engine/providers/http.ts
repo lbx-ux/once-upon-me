@@ -664,18 +664,33 @@ export function toDataUrl(bytes: Uint8Array, mime: string): string {
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 
-/** 自己写 base64：`Buffer` 在 edge 运行时不可用，而这段代码要能同时在 node 与路由里跑 */
+/**
+ * base64 编码。★ 2026-12-18：这里原来是逐字符 `out += B64[...]` 的手写循环
+ * （"Buffer 在 edge 运行时不可用"）——那个写法每追加一个字符就在 V8 堆里留一个
+ * ConsString 节点：实测（`--expose-gc` 循环里量活堆）每输出字符 32 字节、折合
+ * **每输入字节约 43 字节**。一张 10 MB 的原图在 `--max-old-space-size=384` 下直接
+ * `FATAL ERROR: Reached heap limit`，当天 17:08:03 线上 OOM 就是这么挂的
+ * （`/api/cards/analyze-photo` 把用户原图整张交给 `toDataUrl`）。
+ *
+ * node 下有原生 `Buffer`（16 MB 约 11 ms、堆只涨 ~25 MB），优先走它；没有 Buffer 的
+ * 运行时（edge 兜底）把字符码写进一块定长 `Uint8Array` 再一次性解码。**别再写回 `+=`。**
+ */
 export function base64(bytes: Uint8Array): string {
-  let out = ''
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64')
+  }
+  const out = new Uint8Array(Math.ceil(bytes.length / 3) * 4)
+  let o = 0
   for (let i = 0; i < bytes.length; i += 3) {
     const a = bytes[i] ?? 0
     const b = bytes[i + 1]
     const c = bytes[i + 2]
     const n = (a << 16) | ((b ?? 0) << 8) | (c ?? 0)
-    out += B64[(n >> 18) & 63]
-    out += B64[(n >> 12) & 63]
-    out += b === undefined ? '=' : B64[(n >> 6) & 63]
-    out += c === undefined ? '=' : B64[n & 63]
+    out[o++] = B64.charCodeAt((n >> 18) & 63)
+    out[o++] = B64.charCodeAt((n >> 12) & 63)
+    out[o++] = b === undefined ? 61 : B64.charCodeAt((n >> 6) & 63)
+    out[o++] = c === undefined ? 61 : B64.charCodeAt(n & 63)
   }
-  return out
+  // 字符集全在 ASCII 内（A–Z a–z 0–9 + / =），默认 utf-8 解码与逐字符拼出来的串相同
+  return new TextDecoder().decode(out)
 }

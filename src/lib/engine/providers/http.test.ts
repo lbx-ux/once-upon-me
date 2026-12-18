@@ -14,13 +14,15 @@
  * 那件事没法靠真发一次断网的请求来测（且不该在测试里依赖网络）。
  */
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import {
+  base64,
   describeNetworkError,
   fetchBytes,
   isSafeToRetryNetwork,
   requestJson,
+  toDataUrl,
   traceOf,
   type HttpDeps,
 } from './http.ts'
@@ -351,5 +353,45 @@ describe('fetchBytes：报"哪一跳坏了"，但不许把签名抄进消息', (
       .then(() => null)
       .catch((e: unknown) => e)
     expect((err as EngineError).message).toContain('下载媒体失败 HTTP 403')
+  })
+})
+
+describe('base64 / toDataUrl —— 2026-12-18 线上 OOM 的回归', () => {
+  it('与原生 Buffer 逐字节一致：余数 0/1/2 三档 + 全部 256 种字节值', () => {
+    const all = new Uint8Array(256).map((_, i) => i)
+    for (const n of [0, 1, 2, 3, 4, 5, 7, 255, 256, 257, 768]) {
+      const bytes = all.slice(0, n)
+      expect(base64(bytes)).toBe(Buffer.from(bytes).toString('base64'))
+    }
+    const big = new Uint8Array(4099).map((_, i) => (i * 31 + 7) & 255)
+    expect(base64(big)).toBe(Buffer.from(big).toString('base64'))
+  })
+
+  it('没有 Buffer 的运行时（edge 兜底）也一致', () => {
+    const bytes = new Uint8Array(1000).map((_, i) => (i * 131 + 1) & 255)
+    const expected = Buffer.from(bytes).toString('base64')
+    vi.stubGlobal('Buffer', undefined)
+    try {
+      expect(typeof Buffer).toBe('undefined')
+      expect(base64(bytes)).toBe(expected)
+      expect(base64(new Uint8Array(0))).toBe('')
+      expect(base64(new Uint8Array([1]))).toBe('AQ==')
+      expect(base64(new Uint8Array([1, 2]))).toBe('AQI=')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('toDataUrl 的壳没变', () => {
+    expect(toDataUrl(new Uint8Array([1, 2, 3]), 'image/png')).toBe('data:image/png;base64,AQID')
+  })
+
+  it('★ 4 MB 输入不许再把堆顶起来：新增堆 < 80 MB（手写 += 循环实测 ~180 MB，10 MB 就 FATAL）', () => {
+    const bytes = new Uint8Array(4 * 1024 * 1024).map((_, i) => i & 255)
+    const before = process.memoryUsage().heapUsed
+    const out = base64(bytes)
+    const after = process.memoryUsage().heapUsed
+    expect(out.length).toBe(Math.ceil(bytes.length / 3) * 4)
+    expect(after - before).toBeLessThan(80 * 1024 * 1024)
   })
 })
